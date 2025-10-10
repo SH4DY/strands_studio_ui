@@ -27,6 +27,7 @@ from app.services.deployment_service import DeploymentService
 from app.services.agentcore_invoke_service import AgentCoreInvokeService
 from app.services.lambda_invoke_service import LambdaInvokeService
 from app.services.ecs_invoke_service import ECSInvokeService
+from app.services.cloudwatch_logs_service import CloudWatchLogsService
 from fastapi.responses import StreamingResponse
 
 logger = logging.getLogger(__name__)
@@ -39,6 +40,7 @@ deployment_service = DeploymentService()
 agentcore_invoke_service = AgentCoreInvokeService()
 lambda_invoke_service = LambdaInvokeService()
 ecs_invoke_service = ECSInvokeService()
+cloudwatch_logs_service = CloudWatchLogsService()
 
 @router.post("/", response_model=DeploymentResponse)
 async def deploy_agent(request: Union[LambdaDeploymentRequest, AgentCoreDeploymentRequest, ECSFargateDeploymentRequest]):
@@ -509,4 +511,105 @@ async def get_build_logs(deployment_id: str, lines: int = 10):
         }
     except Exception as e:
         logger.error(f"Error getting build logs: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.get("/agentcore/logs/{agent_runtime_arn:path}")
+async def get_agentcore_logs(
+    agent_runtime_arn: str,
+    session_id: Optional[str] = None,
+    minutes_back: int = 5,
+    max_events: int = 100
+):
+    """
+    Get CloudWatch logs from AgentCore runtime with extracted attributes.
+    
+    Fetches structured logs from AWS CloudWatch for the specified AgentCore runtime
+    and extracts key attributes for debugging and monitoring purposes.
+    
+    Args:
+        agent_runtime_arn (str): The AgentCore runtime ARN in format:
+            arn:aws:bedrock-agentcore:region:account:runtime/agent-name
+        session_id (Optional[str]): Optional session ID to filter logs for specific session
+        minutes_back (int): Number of minutes back to search for logs (default: 5)
+        max_events (int): Maximum number of log events to return (default: 100)
+    
+    Returns:
+        dict: Response dictionary containing:
+            - success (bool): Whether the operation was successful
+            - agent_runtime_arn (str): The provided AgentCore runtime ARN
+            - session_id (Optional[str]): The session ID filter used (if any)
+            - total_events (int): Number of log events retrieved
+            - minutes_back (int): Minutes back searched
+            - logs (List[dict]): List of extracted log attributes, each containing:
+                - cloud.resource_id (str): AWS resource identifier from log
+                - aws.log.group.names (str): CloudWatch log group name
+                - cloud.platform (str): Cloud platform identifier (e.g., 'aws_bedrock_agentcore')
+                - timeUnixNano (int): Unix timestamp in nanoseconds
+                - body (dict): Full log body content
+                - session.id (str): Session identifier (if available)
+                - input (dict): Agent input data (if found in body)
+                - output (dict): Agent output data (if found in body)
+                - tool_calls (list): Tool call information (if found in body)
+                - tool.result (dict): Tool execution results (if found in body)
+    
+    Raises:
+        HTTPException: 
+            - 400: Invalid AgentCore ARN format
+            - 500: CloudWatch access errors or other service failures
+    
+    Example:
+        ```python
+        response = await get_agentcore_logs(
+            agent_runtime_arn="arn:aws:bedrock-agentcore:us-west-2:123456789012:runtime/my-agent",
+            session_id="abc123",
+            minutes_back=10
+        )
+        
+        # Access extracted attributes
+        for log in response["logs"]:
+            print(f"Session: {log.get('session.id')}")
+            print(f"Platform: {log.get('cloud.platform')}")
+            if 'output' in log:
+                print(f"Agent output: {log['output']}")
+        ```
+    """
+    logger.info(f"Getting AgentCore logs: {agent_runtime_arn}")
+    
+    try:
+        # Parse region from ARN
+        # ARN format: arn:aws:bedrock-agentcore:region:account:runtime/agent-name
+        arn_parts = agent_runtime_arn.split(":")
+        if len(arn_parts) < 6:
+            raise HTTPException(status_code=400, detail="Invalid AgentCore ARN format")
+        
+        region = arn_parts[3]
+        
+        # Get logs from CloudWatch
+        if session_id:
+            logs = await cloudwatch_logs_service.get_logs_for_session(
+                agent_runtime_arn=agent_runtime_arn,
+                region=region,
+                session_id=session_id,
+                minutes_back=minutes_back
+            )
+        else:
+            logs = await cloudwatch_logs_service.get_recent_logs(
+                agent_runtime_arn=agent_runtime_arn,
+                region=region,
+                session_id=session_id,
+                minutes_back=minutes_back,
+
+            )
+        
+        return {
+            "success": True,
+            "agent_runtime_arn": agent_runtime_arn,
+            "session_id": session_id,
+            "logs": logs,
+            "total_events": len(logs),
+            "minutes_back": minutes_back
+        }
+        
+    except Exception as e:
+        logger.error(f"Error getting AgentCore logs: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))

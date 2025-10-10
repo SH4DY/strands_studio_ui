@@ -1,5 +1,22 @@
-import { useState, useEffect } from 'react';
-import { Play, RefreshCw, X, Trash2, AlertTriangle, Cloud, Zap, Waves, Server } from 'lucide-react';
+import { useState, useEffect, useCallback } from "react";
+import {
+  Play,
+  RefreshCw,
+  X,
+  Trash2,
+  AlertTriangle,
+  Cloud,
+  Zap,
+  Waves,
+  Server,
+  Bug,
+  Activity,
+  ChevronDown,
+  ChevronRight,
+  Brain,
+  Wrench,
+} from "lucide-react";
+import { apiClient } from "../lib/api-client";
 
 interface AgentCoreDeployment {
   agent_runtime_arn: string;
@@ -9,7 +26,7 @@ interface AgentCoreDeployment {
   region: string;
   network_mode: string;
   saved_at: string;
-  deployment_type: 'agentcore';
+  deployment_type: "agentcore";
   streaming_capable?: boolean;
 }
 
@@ -31,7 +48,7 @@ interface LambdaDeployment {
     stream_function_url?: string;
   };
   created_at: string;
-  deployment_type: 'lambda';
+  deployment_type: "lambda";
 }
 
 interface ECSDeployment {
@@ -50,7 +67,7 @@ interface ECSDeployment {
     health_check_path: string;
   };
   created_at: string;
-  deployment_type: 'ecs-fargate';
+  deployment_type: "ecs-fargate";
 }
 
 type DeploymentHistory = AgentCoreDeployment | LambdaDeployment | ECSDeployment;
@@ -62,23 +79,37 @@ interface InvokePanelProps {
 interface DeleteConfirmationModalProps {
   isOpen: boolean;
   agentName: string;
-  deploymentType: 'agentcore' | 'lambda' | 'ecs-fargate';
+  deploymentType: "agentcore" | "lambda" | "ecs-fargate";
   identifier: string; // ARN for AgentCore, function name for Lambda, stack name for ECS
   region?: string; // For Lambda and ECS deployments
   onConfirm: () => void;
   onCancel: () => void;
 }
 
-function DeleteConfirmationModal({ isOpen, agentName, deploymentType, identifier, region, onConfirm, onCancel }: DeleteConfirmationModalProps) {
+function DeleteConfirmationModal({
+  isOpen,
+  agentName,
+  deploymentType,
+  identifier,
+  region,
+  onConfirm,
+  onCancel,
+}: DeleteConfirmationModalProps) {
   if (!isOpen) return null;
 
-  const isAgentCore = deploymentType === 'agentcore';
-  const isLambda = deploymentType === 'lambda';
-  const isECS = deploymentType === 'ecs-fargate';
-  const title = isAgentCore ? 'Delete AgentCore Runtime' :
-               isLambda ? 'Delete Lambda Deployment' : 'Delete ECS Deployment';
-  const typeLabel = isAgentCore ? 'AgentCore runtime' :
-                   isLambda ? 'Lambda deployment' : 'ECS Fargate deployment';
+  const isAgentCore = deploymentType === "agentcore";
+  const isLambda = deploymentType === "lambda";
+  const isECS = deploymentType === "ecs-fargate";
+  const title = isAgentCore
+    ? "Delete AgentCore Runtime"
+    : isLambda
+    ? "Delete Lambda Deployment"
+    : "Delete ECS Deployment";
+  const typeLabel = isAgentCore
+    ? "AgentCore runtime"
+    : isLambda
+    ? "Lambda deployment"
+    : "ECS Fargate deployment";
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
@@ -101,28 +132,46 @@ function DeleteConfirmationModal({ isOpen, agentName, deploymentType, identifier
         <div className="p-4">
           <div className="mb-4">
             <p className="text-gray-700 mb-3">
-              Are you sure you want to delete the {typeLabel} <strong>"{agentName}"</strong>?
+              Are you sure you want to delete the {typeLabel}{" "}
+              <strong>"{agentName}"</strong>?
             </p>
             <div className="bg-red-50 border border-red-200 rounded-md p-3 mb-4">
               <div className="flex items-start gap-2">
                 <AlertTriangle className="h-4 w-4 text-red-500 mt-0.5 flex-shrink-0" />
                 <div className="text-sm text-red-800">
-                  <p className="font-medium mb-1">This action cannot be undone!</p>
-                  <p>This will permanently delete the AWS resources and all associated data.</p>
+                  <p className="font-medium mb-1">
+                    This action cannot be undone!
+                  </p>
+                  <p>
+                    This will permanently delete the AWS resources and all
+                    associated data.
+                  </p>
                   {isLambda && (
-                    <p className="mt-1">This includes the CloudFormation stack, Lambda functions, and ECR repositories.</p>
+                    <p className="mt-1">
+                      This includes the CloudFormation stack, Lambda functions,
+                      and ECR repositories.
+                    </p>
                   )}
                   {isECS && (
-                    <p className="mt-1">This includes the CloudFormation stack, ECS service, load balancer, and ECR repositories.</p>
+                    <p className="mt-1">
+                      This includes the CloudFormation stack, ECS service, load
+                      balancer, and ECR repositories.
+                    </p>
                   )}
                 </div>
               </div>
             </div>
             <div className="bg-gray-50 rounded-md p-3">
               <p className="text-xs text-gray-600 mb-1">
-                {isAgentCore ? 'ARN:' : isLambda ? 'Function Name:' : 'Service Name:'}
+                {isAgentCore
+                  ? "ARN:"
+                  : isLambda
+                  ? "Function Name:"
+                  : "Service Name:"}
               </p>
-              <p className="text-xs font-mono text-gray-800 break-all">{identifier}</p>
+              <p className="text-xs font-mono text-gray-800 break-all">
+                {identifier}
+              </p>
               {region && !isAgentCore && (
                 <>
                   <p className="text-xs text-gray-600 mb-1 mt-2">Region:</p>
@@ -154,62 +203,80 @@ function DeleteConfirmationModal({ isOpen, agentName, deploymentType, identifier
   );
 }
 
-export function InvokePanel({ className = '' }: InvokePanelProps) {
-  const [deploymentHistory, setDeploymentHistory] = useState<DeploymentHistory[]>([]);
-  const [selectedAgent, setSelectedAgent] = useState<DeploymentHistory | null>(null);
-  const [payload, setPayload] = useState('{"user_input": "Hello, Agent!"}');
-  const [sessionId, setSessionId] = useState('');
-  const [invokeResult, setInvokeResult] = useState<any>(null);
+export function InvokePanel({ className = "" }: InvokePanelProps) {
+  const [deploymentHistory, setDeploymentHistory] = useState<
+    DeploymentHistory[]
+  >([]);
+  const [selectedAgent, setSelectedAgent] = useState<DeploymentHistory | null>(
+    null
+  );
+  const [payload, setPayload] = useState(
+    '{"user_input": "Hello, Agent - whats 7*8?"}'
+  );
+  const [sessionId, setSessionId] = useState("");
+  const [invokeResult, setInvokeResult] = useState<unknown>(null);
   const [isInvoking, setIsInvoking] = useState(false);
   // Auto-detect streaming capability based on deployment metadata
   const getStreamingCapability = (agent: DeploymentHistory | null): boolean => {
     if (!agent) return false;
 
-    if (agent.deployment_type === 'lambda') {
+    if (agent.deployment_type === "lambda") {
       // For Lambda: check if deployment has streaming capability
       return !!(agent as LambdaDeployment).deployment_result.streaming_capable;
-    } else if (agent.deployment_type === 'agentcore') {
+    } else if (agent.deployment_type === "agentcore") {
       // For AgentCore: check if deployment has streaming capability from stored metadata
       const agentCoreAgent = agent as AgentCoreDeployment;
 
       // Check streaming_capable from deployment outputs if available
       if (agentCoreAgent.streaming_capable !== undefined) {
-        console.log('AgentCore streaming capability from stored metadata:', agentCoreAgent.streaming_capable);
+        console.log(
+          "AgentCore streaming capability from stored metadata:",
+          agentCoreAgent.streaming_capable
+        );
         return agentCoreAgent.streaming_capable;
       }
 
       // Legacy fallback: infer from agent name patterns
-      const agentName = agentCoreAgent.agent_runtime_name?.toLowerCase() || '';
-      console.log('AgentCore agent name for streaming inference:', agentName);
+      const agentName = agentCoreAgent.agent_runtime_name?.toLowerCase() || "";
+      console.log("AgentCore agent name for streaming inference:", agentName);
 
       // If agent name suggests non-streaming, assume false
-      if (agentName.includes('no_stream') || agentName.includes('non_stream') ||
-          agentName.includes('sync') || agentName.includes('regular')) {
-        console.log('AgentCore inferred as non-streaming from name pattern');
+      if (
+        agentName.includes("no_stream") ||
+        agentName.includes("non_stream") ||
+        agentName.includes("sync") ||
+        agentName.includes("regular")
+      ) {
+        console.log("AgentCore inferred as non-streaming from name pattern");
         return false;
       }
 
       // If agent name suggests streaming, assume true
-      if (agentName.includes('stream') || agentName.includes('async')) {
-        console.log('AgentCore inferred as streaming from name pattern');
+      if (agentName.includes("stream") || agentName.includes("async")) {
+        console.log("AgentCore inferred as streaming from name pattern");
         return true;
       }
 
       // Final fallback: assume streaming for AgentCore (most AgentCore agents support streaming)
-      console.log('AgentCore defaulting to streaming capability (most AgentCore agents support streaming)');
+      console.log(
+        "AgentCore defaulting to streaming capability (most AgentCore agents support streaming)"
+      );
       return true;
-    } else if (agent.deployment_type === 'ecs-fargate') {
+    } else if (agent.deployment_type === "ecs-fargate") {
       // For ECS: check if deployment has streaming capability
       const ecsAgent = agent as ECSDeployment;
 
       // Check streaming_capable from deployment result
       if (ecsAgent.deployment_result.streaming_capable !== undefined) {
-        console.log('ECS streaming capability from deployment result:', ecsAgent.deployment_result.streaming_capable);
+        console.log(
+          "ECS streaming capability from deployment result:",
+          ecsAgent.deployment_result.streaming_capable
+        );
         return ecsAgent.deployment_result.streaming_capable;
       }
 
       // Default assumption: ECS services support streaming
-      console.log('ECS defaulting to streaming capability');
+      console.log("ECS defaulting to streaming capability");
       return true;
     }
 
@@ -218,31 +285,273 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
 
   const isStreamingCapable = getStreamingCapability(selectedAgent);
   const [streamContent, setStreamContent] = useState<string[]>([]);
-  const [streamingResult, setStreamingResult] = useState<string>('');
+  const [streamingResult, setStreamingResult] = useState<string>("");
   const [showStreamingWarning, setShowStreamingWarning] = useState(false);
+
+  // Debug panel state
+  const [debugInfo, setDebugInfo] = useState<{
+    steps: Array<{
+      id: string;
+      type: "reasoning" | "tool_use" | "model_call" | "execution" | "error";
+      timestamp: string;
+      title: string;
+      content: string;
+      metadata?: Record<string, unknown>;
+    }>;
+    isCollapsed: boolean;
+  }>({ steps: [], isCollapsed: false });
+  const [showDebugPanel, setShowDebugPanel] = useState(false);
+  const [expandedSteps, setExpandedSteps] = useState<Set<string>>(new Set());
+
+  // Toggle individual step expansion
+  const toggleStepExpansion = useCallback((stepId: string) => {
+    setExpandedSteps((prev) => {
+      const newSet = new Set(prev);
+      if (newSet.has(stepId)) {
+        newSet.delete(stepId);
+      } else {
+        newSet.add(stepId);
+      }
+      return newSet;
+    });
+  }, []);
+
   const [deleteModal, setDeleteModal] = useState<{
     isOpen: boolean;
     agentName: string;
-    deploymentType: 'agentcore' | 'lambda' | 'ecs-fargate';
+    deploymentType: "agentcore" | "lambda" | "ecs-fargate";
     identifier: string; // ARN for AgentCore, function name for Lambda, stack name for ECS
     region?: string; // For Lambda and ECS deployments
     deploymentId?: string; // For Lambda and ECS deployment history cleanup
   }>({
     isOpen: false,
-    agentName: '',
-    deploymentType: 'agentcore',
-    identifier: ''
+    agentName: "",
+    deploymentType: "agentcore",
+    identifier: "",
   });
 
   // Generate a 33-character random session ID
   const generateSessionId = () => {
-    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-    let result = '';
+    const chars =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    let result = "";
     for (let i = 0; i < 33; i++) {
       result += chars.charAt(Math.floor(Math.random() * chars.length));
     }
     return result;
   };
+
+  // Check if current agent is AgentCore
+  const isAgentCoreAgent = useCallback(() => {
+    return selectedAgent?.deployment_type === "agentcore";
+  }, [selectedAgent]);
+
+  // Fetch CloudWatch logs for AgentCore agents
+  const fetchAgentCoreLogs = useCallback(
+    async (agentRuntimeArn?: string, sessionId?: string) => {
+      if (!agentRuntimeArn) return;
+
+      try {
+        const logs = await apiClient.getAgentCoreLogs(
+          agentRuntimeArn,
+          sessionId,
+          5,
+          100
+        );
+
+        if (logs.success && logs.logs.length > 0) {
+          console.log("🔍 DEBUG: Processing", logs.logs.length, "log entries");
+
+          // Transform raw CloudWatch logs into debug steps format
+          const transformedSteps = logs.logs.map((log, index) => {
+            console.log(`🔍 DEBUG: Processing log ${index}:`, log);
+
+            // Determine step type based on extracted attributes
+            let type:
+              | "reasoning"
+              | "tool_use"
+              | "model_call"
+              | "execution"
+              | "error" = "execution";
+            let title = "CloudWatch Log";
+            let content = "";
+
+            // Priority order: 1. Tool Results, 2. Tool Calls, 3. Output, 4. Input, 5. Error Logs, 6. Body
+            if (log["tool.result"]) {
+              type = "tool_use";
+              title = "✅ Tool Result";
+              content = JSON.stringify(log["tool.result"], null, 2);
+              console.log("🔍 DEBUG: Found tool.result attribute");
+            } else if (
+              log.tool_calls &&
+              Array.isArray(log.tool_calls) &&
+              log.tool_calls.length > 0
+            ) {
+              type = "tool_use";
+              title = `🔧 Tool Calls (${log.tool_calls.length})`;
+              content = JSON.stringify(log.tool_calls, null, 2);
+              console.log("🔍 DEBUG: Found tool_calls attribute");
+            } else if (log.output) {
+              type = "reasoning";
+              title = "🧠 Agent Output";
+              content = JSON.stringify(log.output, null, 2);
+              console.log("🔍 DEBUG: Found output attribute");
+            } else if (log.input) {
+              type = "model_call";
+              title = "🎯 Agent Input";
+              content =
+                typeof log.input === "string"
+                  ? log.input
+                  : JSON.stringify(log.input, null, 2);
+              console.log("🔍 DEBUG: Found input attribute");
+            } else if (log.body) {
+              // Check body content for error patterns first
+              const bodyStr = JSON.stringify(log.body);
+              if (
+                bodyStr.toLowerCase().includes("error") ||
+                bodyStr.toLowerCase().includes("exception") ||
+                bodyStr.toLowerCase().includes("failed")
+              ) {
+                type = "error";
+                title = "❌ Error Log";
+                content = JSON.stringify(log.body, null, 2);
+                console.log("🔍 DEBUG: Found error in body content");
+              } else {
+                type = "execution";
+                title = "📋 Execution Log";
+                content = JSON.stringify(log.body, null, 2);
+                console.log("🔍 DEBUG: Using body content");
+              }
+            } else {
+              // Fallback: show all available fields
+              const availableFields = Object.keys(log).filter(
+                (key) =>
+                  log[key as keyof typeof log] !== undefined &&
+                  key !== "timeUnixNano"
+              );
+              title = `📄 Log Entry (${availableFields.join(", ")})`;
+              content = JSON.stringify(log, null, 2);
+              console.log(
+                "🔍 DEBUG: Using fallback, available fields:",
+                availableFields
+              );
+            }
+
+            const transformedStep = {
+              id: `cloudwatch_${log["session.id"] || "unknown"}_${
+                log.timeUnixNano || Date.now()
+              }_${index}`,
+              type,
+              timestamp: log.timeUnixNano
+                ? new Date(log.timeUnixNano / 1000000).toISOString()
+                : new Date().toISOString(),
+              title,
+              content,
+              metadata: {
+                source: "cloudwatch",
+                platform: log["cloud.platform"],
+                resourceId: log["cloud.resource_id"],
+                logGroup: log["aws.log.group.names"],
+                sessionId: log["session.id"],
+                originalLog: log,
+              },
+            };
+
+            console.log("🔍 DEBUG: Transformed step:", transformedStep);
+            return transformedStep;
+          });
+
+          console.log(
+            "🔍 DEBUG: Adding",
+            transformedSteps.length,
+            "transformed steps to debug info"
+          );
+          setDebugInfo((prev) => ({
+            ...prev,
+            steps: [...prev.steps, ...transformedSteps],
+          }));
+        }
+      } catch (error) {
+        console.error("Failed to fetch AgentCore logs:", error);
+      }
+    },
+    []
+  );
+
+  // Parse debug information from streaming output
+  const parseDebugInfo = useCallback((output: string) => {
+    const lines = output.split("\n");
+    const steps: typeof debugInfo.steps = [];
+
+    for (const line of lines) {
+      // Look for debug patterns in the output
+      if (line.includes("[AGENT_REASONING]")) {
+        const content = line.replace("[AGENT_REASONING]", "").trim();
+        steps.push({
+          id: `reasoning_${Date.now()}_${Math.random()}`,
+          type: "reasoning",
+          timestamp: new Date().toISOString(),
+          title: "Agent Reasoning",
+          content: content,
+        });
+      } else if (line.includes("[TOOL_USE]")) {
+        const content = line.replace("[TOOL_USE]", "").trim();
+        try {
+          const toolData = JSON.parse(content);
+          steps.push({
+            id: `tool_${Date.now()}_${Math.random()}`,
+            type: "tool_use",
+            timestamp: new Date().toISOString(),
+            title: `Tool: ${toolData.name || "Unknown"}`,
+            content: toolData.input || content,
+            metadata: toolData,
+          });
+        } catch {
+          steps.push({
+            id: `tool_${Date.now()}_${Math.random()}`,
+            type: "tool_use",
+            timestamp: new Date().toISOString(),
+            title: "Tool Usage",
+            content: content,
+          });
+        }
+      } else if (line.includes("[MODEL_CALL]")) {
+        const content = line.replace("[MODEL_CALL]", "").trim();
+        steps.push({
+          id: `model_${Date.now()}_${Math.random()}`,
+          type: "model_call",
+          timestamp: new Date().toISOString(),
+          title: "Model Interaction",
+          content: content,
+        });
+      } else if (line.includes("[EXECUTION_STEP]")) {
+        const content = line.replace("[EXECUTION_STEP]", "").trim();
+        steps.push({
+          id: `exec_${Date.now()}_${Math.random()}`,
+          type: "execution",
+          timestamp: new Date().toISOString(),
+          title: "Execution Step",
+          content: content,
+        });
+      } else if (line.includes("[ERROR]")) {
+        const content = line.replace("[ERROR]", "").trim();
+        steps.push({
+          id: `error_${Date.now()}_${Math.random()}`,
+          type: "error",
+          timestamp: new Date().toISOString(),
+          title: "Error",
+          content: content,
+        });
+      }
+    }
+
+    if (steps.length > 0) {
+      setDebugInfo((prev) => ({
+        ...prev,
+        steps: [...prev.steps, ...steps],
+      }));
+    }
+  }, [debugInfo]);
 
   // Load deployment history from both localStorage (AgentCore) and API (Lambda)
   const loadDeploymentHistory = async () => {
@@ -251,16 +560,16 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
 
       // Load all deployments (both AgentCore and Lambda) from backend API
       try {
-        const response = await fetch('/api/deployment-history?limit=50');
+        const response = await fetch("/api/deployment-history?limit=50");
         if (response.ok) {
           const historyData = await response.json();
-          const successfulDeployments = historyData.deployments?.filter(
-            (dep: any) => dep.success
-          ) || [];
+          const successfulDeployments =
+            historyData.deployments?.filter((dep: unknown) => dep.success) ||
+            [];
 
           // Process each deployment by type
           for (const dep of successfulDeployments) {
-            if (dep.deployment_target === 'lambda') {
+            if (dep.deployment_target === "lambda") {
               // Lambda deployment
               const lambdaDeployment: LambdaDeployment = {
                 deployment_id: dep.deployment_id,
@@ -268,123 +577,169 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
                 region: dep.region,
                 deployment_result: dep.deployment_result || {},
                 created_at: dep.created_at,
-                deployment_type: 'lambda' as const
+                deployment_type: "lambda" as const,
               };
               allDeployments.push(lambdaDeployment);
-            } else if (dep.deployment_target === 'agentcore') {
+            } else if (dep.deployment_target === "agentcore") {
               // AgentCore deployment - extract deployment outputs from deployment_result
-              const deploymentOutputs = dep.deployment_result?.status?.deployment_outputs || dep.deployment_result?.deployment_outputs || {};
+              const deploymentOutputs =
+                dep.deployment_result?.status?.deployment_outputs ||
+                dep.deployment_result?.deployment_outputs ||
+                {};
 
               const agentCoreDeployment: AgentCoreDeployment = {
-                agent_runtime_arn: deploymentOutputs.agent_runtime_arn || dep.deployment_result?.agent_runtime_arn || '',
-                agent_runtime_name: deploymentOutputs.agent_runtime_name || dep.agent_name || '',
-                invoke_endpoint: deploymentOutputs.invoke_endpoint || dep.deployment_result?.invoke_endpoint || '',
-                deployment_method: deploymentOutputs.deployment_method || 'sdk',
-                region: dep.region || 'us-east-1',
-                network_mode: deploymentOutputs.network_mode || 'PUBLIC',
+                agent_runtime_arn:
+                  deploymentOutputs.agent_runtime_arn ||
+                  dep.deployment_result?.agent_runtime_arn ||
+                  "",
+                agent_runtime_name:
+                  deploymentOutputs.agent_runtime_name || dep.agent_name || "",
+                invoke_endpoint:
+                  deploymentOutputs.invoke_endpoint ||
+                  dep.deployment_result?.invoke_endpoint ||
+                  "",
+                deployment_method: deploymentOutputs.deployment_method || "sdk",
+                region: dep.region || "us-east-1",
+                network_mode: deploymentOutputs.network_mode || "PUBLIC",
                 saved_at: dep.created_at,
-                deployment_type: 'agentcore' as const,
-                streaming_capable: deploymentOutputs.streaming_capable
+                deployment_type: "agentcore" as const,
+                streaming_capable: deploymentOutputs.streaming_capable,
               };
 
               // Only add if we have a valid ARN
               if (agentCoreDeployment.agent_runtime_arn) {
                 allDeployments.push(agentCoreDeployment);
               } else {
-                console.warn('Skipping AgentCore deployment without ARN:', dep);
+                console.warn("Skipping AgentCore deployment without ARN:", dep);
               }
-            } else if (dep.deployment_target === 'ecs-fargate') {
+            } else if (dep.deployment_target === "ecs-fargate") {
               // ECS Fargate deployment
               const ecsDeployment: ECSDeployment = {
                 deployment_id: dep.deployment_id,
                 agent_name: dep.agent_name,
                 region: dep.region,
                 deployment_result: {
-                  service_arn: dep.deployment_result?.service_arn ||
-                              dep.deployment_result?.ServiceArn || '',
-                  service_name: dep.deployment_result?.service_name ||
-                               dep.deployment_result?.ServiceName ||
-                               dep.agent_name,
-                  cluster_arn: dep.deployment_result?.cluster_arn ||
-                              dep.deployment_result?.ClusterArn || '',
-                  task_definition_arn: dep.deployment_result?.task_definition_arn ||
-                                      dep.deployment_result?.TaskDefinitionArn || '',
-                  load_balancer_dns: dep.deployment_result?.load_balancer_dns ||
-                                     dep.deployment_result?.LoadBalancerDNS,
-                  service_endpoint: dep.deployment_result?.service_endpoint ||
-                                   dep.deployment_result?.ServiceEndpoint ||
-                                   dep.deployment_result?.deployment_outputs?.ServiceEndpoint ||
-                                   (dep.deployment_result?.LoadBalancerDNS ? `http://${dep.deployment_result.LoadBalancerDNS}` : '') ||
-                                   (dep.deployment_result?.load_balancer_dns ? `http://${dep.deployment_result.load_balancer_dns}` : '') ||
-                                   '',
-                  streaming_capable: dep.deployment_result?.streaming_capable ||
-                                    dep.deployment_result?.StreamingCapable ||
-                                    dep.deployment_result?.deployment_outputs?.streaming_capable ||
-                                    dep.deployment_result?.deployment_outputs?.StreamingCapable,
-                  container_port: dep.deployment_result?.container_port ||
-                                 dep.deployment_result?.ContainerPort ||
-                                 8000,
-                  health_check_path: dep.deployment_result?.health_check_path ||
-                                    dep.deployment_result?.HealthCheckPath ||
-                                    '/health'
+                  service_arn:
+                    dep.deployment_result?.service_arn ||
+                    dep.deployment_result?.ServiceArn ||
+                    "",
+                  service_name:
+                    dep.deployment_result?.service_name ||
+                    dep.deployment_result?.ServiceName ||
+                    dep.agent_name,
+                  cluster_arn:
+                    dep.deployment_result?.cluster_arn ||
+                    dep.deployment_result?.ClusterArn ||
+                    "",
+                  task_definition_arn:
+                    dep.deployment_result?.task_definition_arn ||
+                    dep.deployment_result?.TaskDefinitionArn ||
+                    "",
+                  load_balancer_dns:
+                    dep.deployment_result?.load_balancer_dns ||
+                    dep.deployment_result?.LoadBalancerDNS,
+                  service_endpoint:
+                    dep.deployment_result?.service_endpoint ||
+                    dep.deployment_result?.ServiceEndpoint ||
+                    dep.deployment_result?.deployment_outputs
+                      ?.ServiceEndpoint ||
+                    (dep.deployment_result?.LoadBalancerDNS
+                      ? `http://${dep.deployment_result.LoadBalancerDNS}`
+                      : "") ||
+                    (dep.deployment_result?.load_balancer_dns
+                      ? `http://${dep.deployment_result.load_balancer_dns}`
+                      : "") ||
+                    "",
+                  streaming_capable:
+                    dep.deployment_result?.streaming_capable ||
+                    dep.deployment_result?.StreamingCapable ||
+                    dep.deployment_result?.deployment_outputs
+                      ?.streaming_capable ||
+                    dep.deployment_result?.deployment_outputs?.StreamingCapable,
+                  container_port:
+                    dep.deployment_result?.container_port ||
+                    dep.deployment_result?.ContainerPort ||
+                    8000,
+                  health_check_path:
+                    dep.deployment_result?.health_check_path ||
+                    dep.deployment_result?.HealthCheckPath ||
+                    "/health",
                 },
                 created_at: dep.created_at,
-                deployment_type: 'ecs-fargate' as const
+                deployment_type: "ecs-fargate" as const,
               };
 
               // Only add if we have a valid service endpoint
               if (ecsDeployment.deployment_result.service_endpoint) {
                 allDeployments.push(ecsDeployment);
               } else {
-                console.warn('Skipping ECS deployment without service endpoint:', dep);
+                console.warn(
+                  "Skipping ECS deployment without service endpoint:",
+                  dep
+                );
               }
             }
           }
         }
       } catch (error) {
-        console.error('Failed to load deployments from backend:', error);
+        console.error("Failed to load deployments from backend:", error);
       }
 
       // Fallback: Load AgentCore deployments from localStorage if backend returns no AgentCore deployments
-      const hasAgentCoreFromBackend = allDeployments.some(dep => dep.deployment_type === 'agentcore');
+      const hasAgentCoreFromBackend = allDeployments.some(
+        (dep) => dep.deployment_type === "agentcore"
+      );
       if (!hasAgentCoreFromBackend) {
-        console.log('No AgentCore deployments found in backend, checking localStorage as fallback');
+        console.log(
+          "No AgentCore deployments found in backend, checking localStorage as fallback"
+        );
         try {
-          const saved = localStorage.getItem('agentcore_deployments');
+          const saved = localStorage.getItem("agentcore_deployments");
           if (saved) {
             const agentCoreDeployments = JSON.parse(saved);
-            const typedAgentCore = agentCoreDeployments.map((dep: any) => ({
+            const typedAgentCore = agentCoreDeployments.map((dep: unknown) => ({
               ...dep,
-              deployment_type: 'agentcore' as const
+              deployment_type: "agentcore" as const,
             }));
             allDeployments.push(...typedAgentCore);
-            console.log('Loaded', typedAgentCore.length, 'AgentCore deployments from localStorage fallback');
+            console.log(
+              "Loaded",
+              typedAgentCore.length,
+              "AgentCore deployments from localStorage fallback"
+            );
           }
         } catch (error) {
-          console.error('Failed to load AgentCore deployments from localStorage:', error);
+          console.error(
+            "Failed to load AgentCore deployments from localStorage:",
+            error
+          );
         }
       }
 
       // Sort by creation date (newest first)
       allDeployments.sort((a, b) => {
-        const dateA = 'saved_at' in a ? a.saved_at : a.created_at;
-        const dateB = 'saved_at' in b ? b.saved_at : b.created_at;
+        const dateA = "saved_at" in a ? a.saved_at : a.created_at;
+        const dateB = "saved_at" in b ? b.saved_at : b.created_at;
         return new Date(dateB).getTime() - new Date(dateA).getTime();
       });
 
       // Deduplicate by agent name, keeping only the latest deployment for each agent
       const uniqueDeployments = allDeployments.reduce((acc, deployment) => {
-        const agentName = deployment.deployment_type === 'agentcore'
-          ? (deployment as AgentCoreDeployment).agent_runtime_name
-          : (deployment as LambdaDeployment).agent_name;
+        const agentName =
+          deployment.deployment_type === "agentcore"
+            ? (deployment as AgentCoreDeployment).agent_runtime_name
+            : (deployment as LambdaDeployment).agent_name;
 
         // Only keep if we haven't seen this agent name before (since sorted by newest first)
-        if (!acc.find(existing => {
-          const existingAgentName = existing.deployment_type === 'agentcore'
-            ? (existing as AgentCoreDeployment).agent_runtime_name
-            : (existing as LambdaDeployment).agent_name;
-          return existingAgentName === agentName;
-        })) {
+        if (
+          !acc.find((existing) => {
+            const existingAgentName =
+              existing.deployment_type === "agentcore"
+                ? (existing as AgentCoreDeployment).agent_runtime_name
+                : (existing as LambdaDeployment).agent_name;
+            return existingAgentName === agentName;
+          })
+        ) {
           acc.push(deployment);
         }
 
@@ -393,14 +748,14 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
 
       setDeploymentHistory(uniqueDeployments);
     } catch (error) {
-      console.error('Failed to load deployment history:', error);
+      console.error("Failed to load deployment history:", error);
     }
   };
 
   // Show delete confirmation modal
   const showDeleteConfirmation = (
     agentName: string,
-    deploymentType: 'agentcore' | 'lambda' | 'ecs-fargate',
+    deploymentType: "agentcore" | "lambda" | "ecs-fargate",
     identifier: string,
     region?: string,
     deploymentId?: string
@@ -411,7 +766,7 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
       deploymentType,
       identifier,
       region,
-      deploymentId
+      deploymentId,
     });
   };
 
@@ -422,67 +777,94 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
     // Close modal first
     setDeleteModal({
       isOpen: false,
-      agentName: '',
-      deploymentType: 'agentcore',
-      identifier: ''
+      agentName: "",
+      deploymentType: "agentcore",
+      identifier: "",
     });
 
     try {
-      if (deploymentType === 'agentcore') {
+      if (deploymentType === "agentcore") {
         // Delete AgentCore deployment
-        const response = await fetch(`/api/deploy/agentcore/${encodeURIComponent(identifier)}`, {
-          method: 'DELETE',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-        });
+        const response = await fetch(
+          `/api/deploy/agentcore/${encodeURIComponent(identifier)}`,
+          {
+            method: "DELETE",
+            headers: {
+              "Content-Type": "application/json",
+            },
+          }
+        );
 
         // Handle AgentCore response
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
-          throw new Error(errorData.detail || `HTTP error! status: ${response.status}`);
+          throw new Error(
+            errorData.detail || `HTTP error! status: ${response.status}`
+          );
         }
 
         const result = await response.json();
-        console.log('AgentCore deletion result:', result);
+        console.log("AgentCore deletion result:", result);
 
         // Remove from localStorage after successful deletion
         try {
-          const saved = localStorage.getItem('agentcore_deployments');
+          const saved = localStorage.getItem("agentcore_deployments");
           if (saved) {
             const agentCoreDeployments = JSON.parse(saved);
             const filteredDeployments = agentCoreDeployments.filter(
-              (dep: any) => dep.agent_runtime_arn !== identifier
+              (dep: unknown) => dep.agent_runtime_arn !== identifier
             );
-            localStorage.setItem('agentcore_deployments', JSON.stringify(filteredDeployments));
-            console.log('Removed AgentCore deployment from localStorage:', identifier);
+            localStorage.setItem(
+              "agentcore_deployments",
+              JSON.stringify(filteredDeployments)
+            );
+            console.log(
+              "Removed AgentCore deployment from localStorage:",
+              identifier
+            );
           }
         } catch (error) {
-          console.error('Failed to remove AgentCore deployment from localStorage:', error);
+          console.error(
+            "Failed to remove AgentCore deployment from localStorage:",
+            error
+          );
         }
 
         // Also delete from deployment history backend if available
         try {
           // Load fresh deployment history from backend to find the deployment_id
-          const historyResponse = await fetch('/api/deployment-history?limit=50');
+          const historyResponse = await fetch(
+            "/api/deployment-history?limit=50"
+          );
           if (historyResponse.ok) {
             const historyData = await historyResponse.json();
-            const deploymentToDelete = historyData.deployments?.find((dep: any) =>
-              dep.deployment_target === 'agentcore' &&
-              dep.success &&
-              (dep.deployment_result?.status?.deployment_outputs?.agent_runtime_arn === identifier ||
-               dep.deployment_result?.deployment_outputs?.agent_runtime_arn === identifier ||
-               dep.deployment_result?.agent_runtime_arn === identifier)
+            const deploymentToDelete = historyData.deployments?.find(
+              (dep: unknown) =>
+                dep.deployment_target === "agentcore" &&
+                dep.success &&
+                (dep.deployment_result?.status?.deployment_outputs
+                  ?.agent_runtime_arn === identifier ||
+                  dep.deployment_result?.deployment_outputs
+                    ?.agent_runtime_arn === identifier ||
+                  dep.deployment_result?.agent_runtime_arn === identifier)
             );
 
             if (deploymentToDelete) {
-              const apiClient = (await import('../lib/api-client')).apiClient;
-              await apiClient.deleteDeploymentHistoryItem(deploymentToDelete.deployment_id);
-              console.log('AgentCore deployment history record deleted:', deploymentToDelete.deployment_id);
+              const apiClient = (await import("../lib/api-client")).apiClient;
+              await apiClient.deleteDeploymentHistoryItem(
+                deploymentToDelete.deployment_id
+              );
+              console.log(
+                "AgentCore deployment history record deleted:",
+                deploymentToDelete.deployment_id
+              );
             }
           }
         } catch (historyError) {
-          console.warn('Failed to delete AgentCore deployment history record:', historyError);
+          console.warn(
+            "Failed to delete AgentCore deployment history record:",
+            historyError
+          );
           // Don't fail the entire operation if history deletion fails
         }
 
@@ -490,18 +872,25 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
         await loadDeploymentHistory();
 
         // Clear selection if the deleted agent was selected
-        if (selectedAgent && selectedAgent.deployment_type === 'agentcore' &&
-            (selectedAgent as AgentCoreDeployment).agent_runtime_arn === identifier) {
+        if (
+          selectedAgent &&
+          selectedAgent.deployment_type === "agentcore" &&
+          (selectedAgent as AgentCoreDeployment).agent_runtime_arn ===
+            identifier
+        ) {
           setSelectedAgent(null);
         }
 
         return; // Exit early for AgentCore
-      } else if (deploymentType === 'lambda') {
+      } else if (deploymentType === "lambda") {
         // Delete Lambda deployment using the new API client method
-        const apiClient = (await import('../lib/api-client')).apiClient;
-        const result = await apiClient.deleteLambdaDeployment(identifier, region);
+        const apiClient = (await import("../lib/api-client")).apiClient;
+        const result = await apiClient.deleteLambdaDeployment(
+          identifier,
+          region
+        );
 
-        console.log('Lambda deletion result:', result);
+        console.log("Lambda deletion result:", result);
 
         if (!result.success) {
           throw new Error(result.message);
@@ -511,9 +900,15 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
         if (deploymentId) {
           try {
             await apiClient.deleteDeploymentHistoryItem(deploymentId);
-            console.log('Lambda deployment history record deleted:', deploymentId);
+            console.log(
+              "Lambda deployment history record deleted:",
+              deploymentId
+            );
           } catch (historyError) {
-            console.warn('Failed to delete deployment history record:', historyError);
+            console.warn(
+              "Failed to delete deployment history record:",
+              historyError
+            );
             // Don't fail the entire operation if history deletion fails
           }
         }
@@ -522,49 +917,62 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
         await loadDeploymentHistory();
 
         // Clear selection if the deleted deployment was selected
-        if (selectedAgent && selectedAgent.deployment_type === 'lambda' &&
-            (selectedAgent as LambdaDeployment).agent_name === identifier) {
+        if (
+          selectedAgent &&
+          selectedAgent.deployment_type === "lambda" &&
+          (selectedAgent as LambdaDeployment).agent_name === identifier
+        ) {
           setSelectedAgent(null);
         }
 
         return; // Exit early for Lambda since apiClient handles everything
-      } else if (deploymentType === 'ecs-fargate') {
+      } else if (deploymentType === "ecs-fargate") {
         // Delete ECS deployment using ECS stack deletion
         // Extract service name from ARN if identifier is an ARN, then construct stack name
         let stackName = identifier;
-        if (identifier.startsWith('arn:aws:ecs:')) {
+        if (identifier.startsWith("arn:aws:ecs:")) {
           // ARN format: arn:aws:ecs:region:account:service/cluster-name/service-name
-          const parts = identifier.split('/');
+          const parts = identifier.split("/");
           const serviceName = parts[parts.length - 1]; // Get last part (service name)
           stackName = `sae-${serviceName}`; // Construct stack name using same pattern as backend
-        } else if (!identifier.startsWith('sae-')) {
+        } else if (!identifier.startsWith("sae-")) {
           // If it's just a service name without the prefix, add it
           stackName = `sae-${identifier}`;
         }
 
-        const response = await fetch(`/api/deploy/ecs-fargate/${encodeURIComponent(stackName)}?region=${encodeURIComponent(region || 'us-east-1')}`, {
-          method: 'DELETE',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-        });
+        const response = await fetch(
+          `/api/deploy/ecs-fargate/${encodeURIComponent(
+            stackName
+          )}?region=${encodeURIComponent(region || "us-east-1")}`,
+          {
+            method: "DELETE",
+            headers: {
+              "Content-Type": "application/json",
+            },
+          }
+        );
 
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
-          throw new Error(errorData.detail || `HTTP error! status: ${response.status}`);
+          throw new Error(
+            errorData.detail || `HTTP error! status: ${response.status}`
+          );
         }
 
         const result = await response.json();
-        console.log('ECS deletion result:', result);
+        console.log("ECS deletion result:", result);
 
         // Also delete from deployment history if we have a deployment ID
         if (deploymentId) {
           try {
-            const apiClient = (await import('../lib/api-client')).apiClient;
+            const apiClient = (await import("../lib/api-client")).apiClient;
             await apiClient.deleteDeploymentHistoryItem(deploymentId);
-            console.log('ECS deployment history record deleted:', deploymentId);
+            console.log("ECS deployment history record deleted:", deploymentId);
           } catch (historyError) {
-            console.warn('Failed to delete deployment history record:', historyError);
+            console.warn(
+              "Failed to delete deployment history record:",
+              historyError
+            );
             // Don't fail the entire operation if history deletion fails
           }
         }
@@ -573,52 +981,63 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
         await loadDeploymentHistory();
 
         // Clear selection if the deleted deployment was selected
-        if (selectedAgent && selectedAgent.deployment_type === 'ecs-fargate' &&
-            (selectedAgent as ECSDeployment).deployment_result.service_name === identifier) {
+        if (
+          selectedAgent &&
+          selectedAgent.deployment_type === "ecs-fargate" &&
+          (selectedAgent as ECSDeployment).deployment_result.service_name ===
+            identifier
+        ) {
           setSelectedAgent(null);
         }
 
         return; // Exit early for ECS since we handled everything
       }
-
     } catch (error) {
-      console.error('Failed to delete agent:', error);
+      console.error("Failed to delete agent:", error);
       // Show error to user
-      const typeLabel = deploymentType === 'agentcore' ? 'AgentCore runtime' :
-                       deploymentType === 'lambda' ? 'Lambda deployment' : 'ECS Fargate deployment';
-      alert(`Failed to delete ${typeLabel}: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      const typeLabel =
+        deploymentType === "agentcore"
+          ? "AgentCore runtime"
+          : deploymentType === "lambda"
+          ? "Lambda deployment"
+          : "ECS Fargate deployment";
+      alert(
+        `Failed to delete ${typeLabel}: ${
+          error instanceof Error ? error.message : "Unknown error"
+        }`
+      );
     }
   };
 
   // Delete single agent from deployment history
   const deleteAgent = async (deployment: DeploymentHistory) => {
     try {
-      if (deployment.deployment_type === 'agentcore') {
+      if (deployment.deployment_type === "agentcore") {
         // For AgentCore, show confirmation modal
         const agentCore = deployment as AgentCoreDeployment;
         showDeleteConfirmation(
           agentCore.agent_runtime_name,
-          'agentcore',
+          "agentcore",
           agentCore.agent_runtime_arn
         );
         return;
-      } else if (deployment.deployment_type === 'lambda') {
+      } else if (deployment.deployment_type === "lambda") {
         // For Lambda, show confirmation modal with deployment_id for history cleanup
         const lambdaDeployment = deployment as LambdaDeployment;
         showDeleteConfirmation(
           lambdaDeployment.agent_name,
-          'lambda',
+          "lambda",
           lambdaDeployment.agent_name, // Use agent_name as function name
           lambdaDeployment.region,
           lambdaDeployment.deployment_id // Pass deployment_id for history cleanup
         );
         return;
-      } else if (deployment.deployment_type === 'ecs-fargate') {
+      } else if (deployment.deployment_type === "ecs-fargate") {
         // For ECS, show confirmation modal with stack name for deletion
         const ecsDeployment = deployment as ECSDeployment;
         showDeleteConfirmation(
           ecsDeployment.agent_name,
-          'ecs-fargate',
+          "ecs-fargate",
           ecsDeployment.deployment_result.service_name, // Use service name as identifier
           ecsDeployment.region,
           ecsDeployment.deployment_id // Pass deployment_id for history cleanup
@@ -626,8 +1045,12 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
         return;
       }
     } catch (error) {
-      console.error('Failed to delete agent:', error);
-      alert(`Failed to delete agent: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      console.error("Failed to delete agent:", error);
+      alert(
+        `Failed to delete agent: ${
+          error instanceof Error ? error.message : "Unknown error"
+        }`
+      );
     }
   };
 
@@ -635,9 +1058,9 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
   const handleDeleteCancel = () => {
     setDeleteModal({
       isOpen: false,
-      agentName: '',
-      deploymentType: 'agentcore',
-      identifier: ''
+      agentName: "",
+      deploymentType: "agentcore",
+      identifier: "",
     });
   };
 
@@ -645,11 +1068,11 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
   const handleStreamingResponse = async (response: Response) => {
     const reader = response.body?.getReader();
     if (!reader) {
-      throw new Error('No response body reader available');
+      throw new Error("No response body reader available");
     }
 
     const decoder = new TextDecoder();
-    let buffer = '';
+    let buffer = "";
 
     // Streaming will be automatically determined by isStreamingCapable
     setStreamContent([]);
@@ -665,18 +1088,20 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
         buffer += decoder.decode(value, { stream: true });
 
         // Process SSE data
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || ''; // Keep incomplete line
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || ""; // Keep incomplete line
 
         for (const line of lines) {
-          if (line.startsWith('data: ')) {
+          if (line.startsWith("data: ")) {
             const data = line.slice(6); // Remove "data: " prefix
             if (data.trim()) {
-              setStreamContent(prev => [...prev, data]);
+              setStreamContent((prev) => [...prev, data]);
+              // Parse debug information from AgentCore streaming data
+              parseDebugInfo(data);
             }
-          } else if (line.startsWith('event: error')) {
-            throw new Error('Streaming error occurred');
-          } else if (line.startsWith('event: end')) {
+          } else if (line.startsWith("event: error")) {
+            throw new Error("Streaming error occurred");
+          } else if (line.startsWith("event: end")) {
             return; // End of stream
           }
         }
@@ -694,14 +1119,16 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
     }
 
     // For Lambda, sessionId is not required
-    if (selectedAgent.deployment_type === 'agentcore' && !sessionId) {
+    if (selectedAgent.deployment_type === "agentcore" && !sessionId) {
       return;
     }
 
     setIsInvoking(true);
     setInvokeResult(null);
     setStreamContent([]);
-    setStreamingResult('');
+    setStreamingResult("");
+    setDebugInfo({ steps: [], isCollapsed: false }); // Clear debug info
+    setExpandedSteps(new Set()); // Clear expanded steps
 
     try {
       // Parse payload as JSON
@@ -709,23 +1136,24 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
       try {
         parsedPayload = JSON.parse(payload);
       } catch (error) {
-        throw new Error('Invalid JSON payload');
+        throw new Error("Invalid JSON payload");
       }
 
-      if (selectedAgent.deployment_type === 'agentcore') {
+      if (selectedAgent.deployment_type === "agentcore") {
         // AgentCore invocation
-        const response = await fetch('/api/deploy/agentcore/invoke', {
-          method: 'POST',
+        const response = await fetch("/api/deploy/agentcore/invoke", {
+          method: "POST",
           headers: {
-            'Content-Type': 'application/json',
+            "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            agent_runtime_arn: (selectedAgent as AgentCoreDeployment).agent_runtime_arn,
+            agent_runtime_arn: (selectedAgent as AgentCoreDeployment)
+              .agent_runtime_arn,
             runtime_session_id: sessionId,
             payload: parsedPayload,
-            qualifier: 'DEFAULT',
+            qualifier: "DEFAULT",
             region: selectedAgent.region,
-            enable_stream: true  // Always enable streaming, let backend auto-detect
+            enable_stream: true, // Always enable streaming, let backend auto-detect
           }),
         });
 
@@ -734,9 +1162,9 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
         }
 
         // Check response type and handle accordingly
-        const contentType = response.headers.get('content-type') || '';
+        const contentType = response.headers.get("content-type") || "";
 
-        if (contentType.includes('text/event-stream')) {
+        if (contentType.includes("text/event-stream")) {
           // Handle streaming response
           await handleStreamingResponse(response);
         } else {
@@ -744,50 +1172,57 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
           const result = await response.json();
           setInvokeResult(result);
         }
-      } else if (selectedAgent.deployment_type === 'lambda') {
+      } else if (selectedAgent.deployment_type === "lambda") {
         // Lambda invocation using Function URLs
         const lambdaDeployment = selectedAgent as LambdaDeployment;
 
         if (isStreamingCapable) {
           // Use streaming function URL if available
-          const streamFunctionUrl = lambdaDeployment.deployment_result.stream_function_url;
+          const streamFunctionUrl =
+            lambdaDeployment.deployment_result.stream_function_url;
 
           if (streamFunctionUrl) {
             // Use streaming function URL endpoint
             const lambdaPayload = {
-              prompt: parsedPayload.user_input || parsedPayload.prompt || JSON.stringify(parsedPayload),
+              prompt:
+                parsedPayload.user_input ||
+                parsedPayload.prompt ||
+                JSON.stringify(parsedPayload),
               input_data: parsedPayload.input_data,
-              api_keys: parsedPayload.api_keys || {}
+              api_keys: parsedPayload.api_keys || {},
             };
 
             // Use backend invoke-url stream endpoint for Function URL with AWS IAM auth
-            const response = await fetch('/api/deploy/lambda/invoke-url/stream', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify({
-                function_url: streamFunctionUrl,
-                payload: lambdaPayload,
-                region: lambdaDeployment.region
-              }),
-            });
+            const response = await fetch(
+              "/api/deploy/lambda/invoke-url/stream",
+              {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                  function_url: streamFunctionUrl,
+                  payload: lambdaPayload,
+                  region: lambdaDeployment.region,
+                }),
+              }
+            );
 
             if (!response.ok) {
               throw new Error(`HTTP API error! status: ${response.status}`);
             }
 
             // Check if this is a streaming response
-            const contentType = response.headers.get('content-type');
-            if (contentType && contentType.includes('text/event-stream')) {
+            const contentType = response.headers.get("content-type");
+            if (contentType && contentType.includes("text/event-stream")) {
               // Handle SSE streaming response from Function URL
               const reader = response.body?.getReader();
               if (!reader) {
-                throw new Error('No response body reader available');
+                throw new Error("No response body reader available");
               }
 
               const decoder = new TextDecoder();
-              let buffer = '';
+              let buffer = "";
               let hasReceivedData = false;
 
               try {
@@ -796,47 +1231,57 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
                   if (done) break;
 
                   buffer += decoder.decode(value, { stream: true });
-                  const lines = buffer.split('\n');
-                  buffer = lines.pop() || '';
+                  const lines = buffer.split("\n");
+                  buffer = lines.pop() || "";
 
                   for (const line of lines) {
-                    if (line.startsWith('data: ')) {
+                    if (line.startsWith("data: ")) {
                       const data = line.slice(6);
 
                       try {
                         // Parse JSON data from SSE
                         const sseData = JSON.parse(data);
 
-                        if (sseData.type === 'delta' && sseData.text) {
+                        if (sseData.type === "delta" && sseData.text) {
                           hasReceivedData = true;
-                          setStreamingResult(prev => prev + sseData.text);
-                        } else if (sseData.type === 'done') {
+                          setStreamingResult((prev) => {
+                            const newResult = prev + sseData.text;
+                            // Parse debug information from the new text
+                            parseDebugInfo(sseData.text);
+                            return newResult;
+                          });
+                        } else if (sseData.type === "done") {
                           // Streaming complete
                           setInvokeResult({
                             success: true,
                             response_data: streamingResult,
                             execution_time: null,
-                            streaming_via: 'Function URL SSE'
+                            streaming_via: "Function URL SSE",
                           });
                           return;
-                        } else if (sseData.type === 'error') {
-                          throw new Error(sseData.message || 'Streaming error');
+                        } else if (sseData.type === "error") {
+                          throw new Error(sseData.message || "Streaming error");
                         }
                       } catch (parseError) {
                         // Handle non-JSON SSE data
-                        if (data === '[DONE]') {
+                        if (data === "[DONE]") {
                           setInvokeResult({
                             success: true,
                             response_data: streamingResult,
                             execution_time: null,
-                            streaming_via: 'Function URL SSE'
+                            streaming_via: "Function URL SSE",
                           });
                           return;
-                        } else if (data.startsWith('Error: ')) {
+                        } else if (data.startsWith("Error: ")) {
                           throw new Error(data.slice(7));
                         } else if (data.trim()) {
                           hasReceivedData = true;
-                          setStreamingResult(prev => prev + data);
+                          setStreamingResult((prev) => {
+                            const newResult = prev + data;
+                            // Parse debug information from the new data
+                            parseDebugInfo(data);
+                            return newResult;
+                          });
                         }
                       }
                     }
@@ -849,7 +1294,7 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
                     success: true,
                     response_data: streamingResult,
                     execution_time: null,
-                    streaming_via: 'Function URL SSE'
+                    streaming_via: "Function URL SSE",
                   });
                 }
               } finally {
@@ -860,7 +1305,7 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
               const result = await response.json();
               setInvokeResult({
                 ...result,
-                streaming_via: 'HTTP API Gateway JSON'
+                streaming_via: "HTTP API Gateway JSON",
               });
 
               // Check if streaming was requested but not available
@@ -869,29 +1314,35 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
               }
             }
           } else {
-            throw new Error('No streaming function URL available for this deployment');
+            throw new Error(
+              "No streaming function URL available for this deployment"
+            );
           }
         } else {
           // Non-streaming Lambda invocation using sync function URL
-          const syncFunctionUrl = lambdaDeployment.deployment_result.sync_function_url;
+          const syncFunctionUrl =
+            lambdaDeployment.deployment_result.sync_function_url;
 
           if (syncFunctionUrl) {
             const lambdaPayload = {
-              prompt: parsedPayload.user_input || parsedPayload.prompt || JSON.stringify(parsedPayload),
+              prompt:
+                parsedPayload.user_input ||
+                parsedPayload.prompt ||
+                JSON.stringify(parsedPayload),
               input_data: parsedPayload.input_data,
-              api_keys: parsedPayload.api_keys || {}
+              api_keys: parsedPayload.api_keys || {},
             };
 
             // Use backend invoke-url endpoint for Function URL with AWS IAM auth
-            const response = await fetch('/api/deploy/lambda/invoke-url', {
-              method: 'POST',
+            const response = await fetch("/api/deploy/lambda/invoke-url", {
+              method: "POST",
               headers: {
-                'Content-Type': 'application/json',
+                "Content-Type": "application/json",
               },
               body: JSON.stringify({
                 function_url: syncFunctionUrl,
                 payload: lambdaPayload,
-                region: lambdaDeployment.region
+                region: lambdaDeployment.region,
               }),
             });
 
@@ -902,41 +1353,52 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
             const result = await response.json();
             setInvokeResult({
               ...result,
-              invocation_via: 'Function URL'
+              invocation_via: "Function URL",
             });
           } else {
-            throw new Error('No sync function URL available for this deployment');
+            throw new Error(
+              "No sync function URL available for this deployment"
+            );
           }
         }
-      } else if (selectedAgent.deployment_type === 'ecs-fargate') {
+      } else if (selectedAgent.deployment_type === "ecs-fargate") {
         // ECS Fargate invocation
         const ecsDeployment = selectedAgent as ECSDeployment;
 
         if (!ecsDeployment.deployment_result.service_endpoint) {
-          throw new Error('No service endpoint available for this ECS deployment');
+          throw new Error(
+            "No service endpoint available for this ECS deployment"
+          );
         }
 
         // Prepare ECS payload
         const ecsPayload = {
-          prompt: parsedPayload.user_input || parsedPayload.prompt || JSON.stringify(parsedPayload),
-          user_input: parsedPayload.user_input || parsedPayload.prompt || JSON.stringify(parsedPayload),
+          prompt:
+            parsedPayload.user_input ||
+            parsedPayload.prompt ||
+            JSON.stringify(parsedPayload),
+          user_input:
+            parsedPayload.user_input ||
+            parsedPayload.prompt ||
+            JSON.stringify(parsedPayload),
           input_data: parsedPayload.input_data,
           api_keys: parsedPayload.api_keys || {},
-          messages: parsedPayload.messages
+          messages: parsedPayload.messages,
         };
 
         if (isStreamingCapable) {
           // Use streaming endpoint
-          const response = await fetch('/api/deploy/ecs/invoke/stream', {
-            method: 'POST',
+          const response = await fetch("/api/deploy/ecs/invoke/stream", {
+            method: "POST",
             headers: {
-              'Content-Type': 'application/json',
+              "Content-Type": "application/json",
             },
             body: JSON.stringify({
-              service_endpoint: ecsDeployment.deployment_result.service_endpoint,
+              service_endpoint:
+                ecsDeployment.deployment_result.service_endpoint,
               payload: ecsPayload,
               region: ecsDeployment.region,
-              enable_stream: true
+              enable_stream: true,
             }),
           });
 
@@ -945,16 +1407,16 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
           }
 
           // Check if this is a streaming response
-          const contentType = response.headers.get('content-type');
-          if (contentType && contentType.includes('text/event-stream')) {
+          const contentType = response.headers.get("content-type");
+          if (contentType && contentType.includes("text/event-stream")) {
             // Handle SSE streaming response from ECS service
             const reader = response.body?.getReader();
             if (!reader) {
-              throw new Error('No response body reader available');
+              throw new Error("No response body reader available");
             }
 
             const decoder = new TextDecoder();
-            let buffer = '';
+            let buffer = "";
             let hasReceivedData = false;
 
             try {
@@ -963,46 +1425,58 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
                 if (done) break;
 
                 buffer += decoder.decode(value, { stream: true });
-                const lines = buffer.split('\n');
-                buffer = lines.pop() || '';
+                const lines = buffer.split("\n");
+                buffer = lines.pop() || "";
 
                 for (const line of lines) {
-                  if (line.startsWith('data: ')) {
+                  if (line.startsWith("data: ")) {
                     const data = line.slice(6);
 
                     if (data.trim()) {
                       hasReceivedData = true;
                       try {
                         const sseData = JSON.parse(data);
-                        if (sseData.type === 'delta' && sseData.text) {
-                          setStreamingResult(prev => prev + sseData.text);
-                        } else if (sseData.type === 'done') {
+                        if (sseData.type === "delta" && sseData.text) {
+                          setStreamingResult((prev) => {
+                            const newResult = prev + sseData.text;
+                            // Parse debug information from the new text
+                            parseDebugInfo(sseData.text);
+                            return newResult;
+                          });
+                        } else if (sseData.type === "done") {
                           // Streaming complete
                           setInvokeResult({
                             success: true,
                             response_data: streamingResult,
                             execution_time: null,
-                            streaming_via: 'ECS Service SSE'
+                            streaming_via: "ECS Service SSE",
                           });
                           return;
-                        } else if (sseData.type === 'error') {
-                          throw new Error(sseData.message || 'ECS streaming error');
+                        } else if (sseData.type === "error") {
+                          throw new Error(
+                            sseData.message || "ECS streaming error"
+                          );
                         }
                       } catch (parseError) {
                         // Handle non-JSON SSE data
-                        if (data === '[DONE]') {
+                        if (data === "[DONE]") {
                           setInvokeResult({
                             success: true,
                             response_data: streamingResult,
                             execution_time: null,
-                            streaming_via: 'ECS Service SSE'
+                            streaming_via: "ECS Service SSE",
                           });
                           return;
-                        } else if (data.startsWith('Error: ')) {
+                        } else if (data.startsWith("Error: ")) {
                           throw new Error(data.slice(7));
                         } else if (data.trim()) {
                           hasReceivedData = true;
-                          setStreamingResult(prev => prev + data);
+                          setStreamingResult((prev) => {
+                            const newResult = prev + data;
+                            // Parse debug information from the new data
+                            parseDebugInfo(data);
+                            return newResult;
+                          });
                         }
                       }
                     }
@@ -1016,7 +1490,7 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
                   success: true,
                   response_data: streamingResult,
                   execution_time: null,
-                  streaming_via: 'ECS Service SSE'
+                  streaming_via: "ECS Service SSE",
                 });
               }
             } finally {
@@ -1029,16 +1503,17 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
           }
         } else {
           // Use synchronous endpoint
-          const response = await fetch('/api/deploy/ecs/invoke', {
-            method: 'POST',
+          const response = await fetch("/api/deploy/ecs/invoke", {
+            method: "POST",
             headers: {
-              'Content-Type': 'application/json',
+              "Content-Type": "application/json",
             },
             body: JSON.stringify({
-              service_endpoint: ecsDeployment.deployment_result.service_endpoint,
+              service_endpoint:
+                ecsDeployment.deployment_result.service_endpoint,
               payload: ecsPayload,
               region: ecsDeployment.region,
-              enable_stream: false
+              enable_stream: false,
             }),
           });
 
@@ -1049,15 +1524,16 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
           const result = await response.json();
           setInvokeResult({
             ...result,
-            invocation_via: 'ECS Service HTTP'
+            invocation_via: "ECS Service HTTP",
           });
         }
       }
     } catch (error) {
-      console.error('Agent invocation failed:', error);
+      console.error("Agent invocation failed:", error);
       setInvokeResult({
         success: false,
-        error: error instanceof Error ? error.message : 'Unknown error occurred'
+        error:
+          error instanceof Error ? error.message : "Unknown error occurred",
       });
     } finally {
       setIsInvoking(false);
@@ -1072,7 +1548,9 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
   }, []);
 
   return (
-    <div className={`flex flex-col h-full bg-white border border-gray-200 rounded-lg ${className}`}>
+    <div
+      className={`flex flex-col h-full bg-white border border-gray-200 rounded-lg ${className}`}
+    >
       {/* Header */}
       <div className="flex items-center justify-between p-3 border-b border-gray-200">
         <div className="flex items-center gap-2">
@@ -1080,6 +1558,23 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
           <span className="font-medium text-gray-900">Invoke Agent</span>
         </div>
         <div className="flex gap-2">
+          <button
+            onClick={() => setShowDebugPanel(!showDebugPanel)}
+            className={`flex items-center px-2 py-1 text-xs rounded ${
+              showDebugPanel
+                ? "bg-purple-500 text-white"
+                : "bg-gray-200 text-gray-700 hover:bg-gray-300"
+            }`}
+            title="Toggle debug information panel"
+          >
+            <Bug className="w-3 h-3 mr-1" />
+            Debug
+            {debugInfo.steps.length > 0 && (
+              <span className="ml-1 bg-white text-purple-600 rounded-full px-1 text-xs">
+                {debugInfo.steps.length}
+              </span>
+            )}
+          </button>
           <button
             onClick={loadDeploymentHistory}
             className="p-1 text-gray-400 hover:text-gray-600"
@@ -1090,58 +1585,309 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
         </div>
       </div>
 
+      {/* Debug Information Panel */}
+      {showDebugPanel && (
+        <div className="border-b border-gray-200 bg-purple-50">
+          <div className="p-3 border-b border-purple-200">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-2">
+                <Bug className="w-4 h-4 text-purple-600" />
+                <h4 className="text-sm font-medium text-purple-800">
+                  Debug Information
+                </h4>
+                <span className="text-xs text-purple-600 bg-purple-200 px-2 py-1 rounded">
+                  {debugInfo.steps.length} events
+                </span>
+              </div>
+              <div className="flex items-center space-x-2">
+                {isAgentCoreAgent() && selectedAgent && (
+                  <button
+                    onClick={() => {
+                      const agentCoreAgent =
+                        selectedAgent as AgentCoreDeployment;
+                      fetchAgentCoreLogs(
+                        agentCoreAgent.agent_runtime_arn,
+                        sessionId
+                      );
+                    }}
+                    className="text-xs text-blue-600 hover:text-blue-800 flex items-center space-x-1"
+                    title="Fetch CloudWatch logs from AgentCore runtime"
+                  >
+                    <Activity className="w-3 h-3" />
+                    <span>Fetch Logs</span>
+                  </button>
+                )}
+                <button
+                  onClick={() => {
+                    if (expandedSteps.size === debugInfo.steps.length) {
+                      // All expanded, collapse all
+                      setExpandedSteps(new Set());
+                    } else {
+                      // Some or none expanded, expand all
+                      setExpandedSteps(
+                        new Set(debugInfo.steps.map((step) => step.id))
+                      );
+                    }
+                  }}
+                  className="text-xs text-purple-600 hover:text-purple-800"
+                  title={
+                    expandedSteps.size === debugInfo.steps.length
+                      ? "Collapse all steps"
+                      : "Expand all steps"
+                  }
+                >
+                  {expandedSteps.size === debugInfo.steps.length
+                    ? "Collapse All"
+                    : "Expand All"}
+                </button>
+                <button
+                  onClick={() => {
+                    setDebugInfo({ steps: [], isCollapsed: false });
+                    setExpandedSteps(new Set());
+                  }}
+                  className="text-xs text-purple-600 hover:text-purple-800"
+                  title="Clear debug information"
+                >
+                  Clear
+                </button>
+                <button
+                  onClick={() =>
+                    setDebugInfo((prev) => ({
+                      ...prev,
+                      isCollapsed: !prev.isCollapsed,
+                    }))
+                  }
+                  className="text-purple-600 hover:text-purple-800"
+                  title={debugInfo.isCollapsed ? "Expand all" : "Collapse all"}
+                >
+                  {debugInfo.isCollapsed ? (
+                    <ChevronRight className="w-4 h-4" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="max-h-[60vh] overflow-y-auto">
+            {debugInfo.steps.length === 0 ? (
+              <div className="p-4 text-center text-sm text-purple-600">
+                <Activity className="w-6 h-6 mx-auto mb-2 opacity-50" />
+                <p>
+                  Debug information will appear here during agent invocation
+                </p>
+                {isAgentCoreAgent() && (
+                  <p className="text-xs mt-1">
+                    Click "Fetch Logs" to get CloudWatch logs from AgentCore
+                    runtime
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="divide-y divide-purple-200">
+                {debugInfo.steps.map((step) => (
+                  <div
+                    key={step.id}
+                    className="p-3 hover:bg-purple-25 transition-colors"
+                  >
+                    <div className="flex items-start space-x-3">
+                      <div className="flex-shrink-0 mt-1">
+                        {step.type === "reasoning" && (
+                          <div className="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center">
+                            <Brain className="w-4 h-4 text-blue-600" />
+                          </div>
+                        )}
+                        {step.type === "tool_use" && (
+                          <div className="w-8 h-8 bg-green-100 rounded-full flex items-center justify-center">
+                            <Wrench className="w-4 h-4 text-green-600" />
+                          </div>
+                        )}
+                        {step.type === "model_call" && (
+                          <div className="w-8 h-8 bg-yellow-100 rounded-full flex items-center justify-center">
+                            <Zap className="w-4 h-4 text-yellow-600" />
+                          </div>
+                        )}
+                        {step.type === "execution" && (
+                          <div className="w-8 h-8 bg-purple-100 rounded-full flex items-center justify-center">
+                            <Activity className="w-4 h-4 text-purple-600" />
+                          </div>
+                        )}
+                        {step.type === "error" && (
+                          <div className="w-8 h-8 bg-red-100 rounded-full flex items-center justify-center">
+                            <X className="w-4 h-4 text-red-600" />
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center space-x-2">
+                            <button
+                              onClick={() => toggleStepExpansion(step.id)}
+                              className="flex items-center space-x-1 text-sm font-medium text-gray-900 hover:text-gray-700 transition-colors"
+                            >
+                              {expandedSteps.has(step.id) ? (
+                                <ChevronDown className="w-4 h-4 text-gray-500" />
+                              ) : (
+                                <ChevronRight className="w-4 h-4 text-gray-500" />
+                              )}
+                              <span>{step.title}</span>
+                            </button>
+                            {step.metadata?.source === "cloudwatch" && (
+                              <div className="flex items-center space-x-1">
+                                <Cloud className="w-3 h-3 text-blue-500" />
+                                <span className="text-xs bg-blue-100 text-blue-700 px-2 py-1 rounded-full">
+                                  CloudWatch
+                                </span>
+                              </div>
+                            )}
+                            {step.metadata?.platform && (
+                              <span className="text-xs bg-gray-100 text-gray-600 px-2 py-1 rounded-full">
+                                🏗️ {step.metadata.platform}
+                              </span>
+                            )}
+                            {step.metadata?.sessionId && (
+                              <span className="text-xs bg-indigo-100 text-indigo-700 px-2 py-1 rounded-full">
+                                🔗 Session
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-xs text-gray-500 font-mono">
+                            {new Date(step.timestamp).toLocaleTimeString()}
+                          </span>
+                        </div>
+                        {!expandedSteps.has(step.id) && (
+                          <div className="mt-1 text-xs text-gray-500 truncate">
+                            {step.content.substring(0, 100)}
+                            {step.content.length > 100 && "..."}
+                          </div>
+                        )}
+                        {!debugInfo.isCollapsed &&
+                          expandedSteps.has(step.id) && (
+                            <div className="mt-2 space-y-2">
+                              {/* Enhanced content display */}
+                              <div className="bg-white border border-gray-200 rounded-lg p-3">
+                                <pre className="text-xs text-gray-700 whitespace-pre-wrap break-words font-mono">
+                                  {step.content}
+                                </pre>
+                              </div>
+
+                              {/* Enhanced metadata display */}
+                              {step.metadata && (
+                                <div className="space-y-2">
+                                  {/* Quick metadata badges */}
+                                  <div className="flex flex-wrap gap-1">
+                                    {step.metadata.resourceId && (
+                                      <span className="text-xs bg-orange-100 text-orange-700 px-2 py-1 rounded-full flex items-center gap-1">
+                                        🏷️{" "}
+                                        {step.metadata.resourceId
+                                          .split("/")
+                                          .pop()}
+                                      </span>
+                                    )}
+                                    {step.metadata.logGroup && (
+                                      <span className="text-xs bg-teal-100 text-teal-700 px-2 py-1 rounded-full flex items-center gap-1">
+                                        📋{" "}
+                                        {step.metadata.logGroup
+                                          .split("/")
+                                          .pop()}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  {/* Expandable full metadata */}
+                                  <details className="group">
+                                    <summary className="text-xs text-gray-500 cursor-pointer hover:text-gray-700 flex items-center gap-1">
+                                      <ChevronRight className="w-3 h-3 group-open:rotate-90 transition-transform" />
+                                      📊 Full Metadata
+                                    </summary>
+                                    <div className="mt-2 bg-gray-50 border border-gray-200 rounded-lg p-3">
+                                      <pre className="text-xs text-gray-600 whitespace-pre-wrap font-mono">
+                                        {JSON.stringify(step.metadata, null, 2)}
+                                      </pre>
+                                    </div>
+                                  </details>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="flex-1 p-4 space-y-4 overflow-y-auto">
         {/* Agent Selection */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">Select Agent</label>
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            Select Agent
+          </label>
           {deploymentHistory.length === 0 ? (
             <div className="p-4 bg-gray-50 border border-gray-200 rounded-md text-center">
               <p className="text-sm text-gray-500">No deployed agents found</p>
-              <p className="text-xs text-gray-400 mt-1">Deploy an agent first to see it here</p>
+              <p className="text-xs text-gray-400 mt-1">
+                Deploy an agent first to see it here
+              </p>
             </div>
           ) : (
             <div className="space-y-2">
               {deploymentHistory.map((deployment) => {
-                const isSelected = selectedAgent && (
-                  (selectedAgent.deployment_type === 'agentcore' && deployment.deployment_type === 'agentcore' &&
-                   (selectedAgent as AgentCoreDeployment).agent_runtime_arn === (deployment as AgentCoreDeployment).agent_runtime_arn) ||
-                  (selectedAgent.deployment_type === 'lambda' && deployment.deployment_type === 'lambda' &&
-                   (selectedAgent as LambdaDeployment).deployment_id === (deployment as LambdaDeployment).deployment_id) ||
-                  (selectedAgent.deployment_type === 'ecs-fargate' && deployment.deployment_type === 'ecs-fargate' &&
-                   (selectedAgent as ECSDeployment).deployment_id === (deployment as ECSDeployment).deployment_id)
-                );
+                const isSelected =
+                  selectedAgent &&
+                  ((selectedAgent.deployment_type === "agentcore" &&
+                    deployment.deployment_type === "agentcore" &&
+                    (selectedAgent as AgentCoreDeployment).agent_runtime_arn ===
+                      (deployment as AgentCoreDeployment).agent_runtime_arn) ||
+                    (selectedAgent.deployment_type === "lambda" &&
+                      deployment.deployment_type === "lambda" &&
+                      (selectedAgent as LambdaDeployment).deployment_id ===
+                        (deployment as LambdaDeployment).deployment_id) ||
+                    (selectedAgent.deployment_type === "ecs-fargate" &&
+                      deployment.deployment_type === "ecs-fargate" &&
+                      (selectedAgent as ECSDeployment).deployment_id ===
+                        (deployment as ECSDeployment).deployment_id));
 
-                const agentName = deployment.deployment_type === 'agentcore'
-                  ? (deployment as AgentCoreDeployment).agent_runtime_name
-                  : deployment.deployment_type === 'lambda'
-                  ? (deployment as LambdaDeployment).agent_name
-                  : (deployment as ECSDeployment).agent_name;
+                const agentName =
+                  deployment.deployment_type === "agentcore"
+                    ? (deployment as AgentCoreDeployment).agent_runtime_name
+                    : deployment.deployment_type === "lambda"
+                    ? (deployment as LambdaDeployment).agent_name
+                    : (deployment as ECSDeployment).agent_name;
 
-                const uniqueKey = deployment.deployment_type === 'agentcore'
-                  ? (deployment as AgentCoreDeployment).agent_runtime_arn
-                  : deployment.deployment_type === 'lambda'
-                  ? (deployment as LambdaDeployment).deployment_id
-                  : (deployment as ECSDeployment).deployment_id;
+                const uniqueKey =
+                  deployment.deployment_type === "agentcore"
+                    ? (deployment as AgentCoreDeployment).agent_runtime_arn
+                    : deployment.deployment_type === "lambda"
+                    ? (deployment as LambdaDeployment).deployment_id
+                    : (deployment as ECSDeployment).deployment_id;
 
                 // For Lambda deployments, we need to show both sync and stream details
-                const lambdaDeployment = deployment.deployment_type === 'lambda' ? (deployment as LambdaDeployment) : null;
+                const lambdaDeployment =
+                  deployment.deployment_type === "lambda"
+                    ? (deployment as LambdaDeployment)
+                    : null;
 
                 return (
                   <div
                     key={uniqueKey}
                     className={`p-3 border rounded-md cursor-pointer transition-colors ${
                       isSelected
-                        ? 'border-blue-500 bg-blue-50'
-                        : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
+                        ? "border-blue-500 bg-blue-50"
+                        : "border-gray-200 hover:border-gray-300 hover:bg-gray-50"
                     }`}
                     onClick={() => setSelectedAgent(deployment)}
                   >
                     <div className="flex items-center justify-between">
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          {deployment.deployment_type === 'agentcore' ? (
+                          {deployment.deployment_type === "agentcore" ? (
                             <Zap className="h-4 w-4 text-purple-600 flex-shrink-0" />
-                          ) : deployment.deployment_type === 'lambda' ? (
+                          ) : deployment.deployment_type === "lambda" ? (
                             <Cloud className="h-4 w-4 text-orange-600 flex-shrink-0" />
                           ) : (
                             <Server className="h-4 w-4 text-teal-600 flex-shrink-0" />
@@ -1152,32 +1898,54 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
                           <span className="text-xs bg-gray-100 text-gray-600 px-2 py-1 rounded flex-shrink-0">
                             {deployment.region}
                           </span>
-                          <span className={`text-xs px-2 py-1 rounded flex-shrink-0 ${
-                            deployment.deployment_type === 'agentcore'
-                              ? 'bg-purple-100 text-purple-700'
-                              : deployment.deployment_type === 'lambda'
-                              ? 'bg-orange-100 text-orange-700'
-                              : 'bg-teal-100 text-teal-700'
-                          }`}>
-                            {deployment.deployment_type === 'agentcore' ? 'AgentCore' :
-                             deployment.deployment_type === 'lambda' ? 'Lambda' : 'ECS Fargate'}
+                          <span
+                            className={`text-xs px-2 py-1 rounded flex-shrink-0 ${
+                              deployment.deployment_type === "agentcore"
+                                ? "bg-purple-100 text-purple-700"
+                                : deployment.deployment_type === "lambda"
+                                ? "bg-orange-100 text-orange-700"
+                                : "bg-teal-100 text-teal-700"
+                            }`}
+                          >
+                            {deployment.deployment_type === "agentcore"
+                              ? "AgentCore"
+                              : deployment.deployment_type === "lambda"
+                              ? "Lambda"
+                              : "ECS Fargate"}
                           </span>
                         </div>
                         {/* Show deployment details */}
-                        {deployment.deployment_type === 'agentcore' ? (
+                        {deployment.deployment_type === "agentcore" ? (
                           <div className="text-xs text-gray-500 mt-1 space-y-1 min-w-0">
-                            {(deployment as AgentCoreDeployment).streaming_capable ? (
+                            {(deployment as AgentCoreDeployment)
+                              .streaming_capable ? (
                               <div className="min-w-0">
-                                <span className="font-medium text-green-600">Stream:</span>
+                                <span className="font-medium text-green-600">
+                                  Stream:
+                                </span>
                                 <div className="ml-2 min-w-0">
-                                  <div className="truncate">ARN: {(deployment as AgentCoreDeployment).agent_runtime_arn}</div>
+                                  <div className="truncate">
+                                    ARN:{" "}
+                                    {
+                                      (deployment as AgentCoreDeployment)
+                                        .agent_runtime_arn
+                                    }
+                                  </div>
                                 </div>
                               </div>
                             ) : (
                               <div className="min-w-0">
-                                <span className="font-medium text-blue-600">Sync:</span>
+                                <span className="font-medium text-blue-600">
+                                  Sync:
+                                </span>
                                 <div className="ml-2 min-w-0">
-                                  <div className="truncate">ARN: {(deployment as AgentCoreDeployment).agent_runtime_arn}</div>
+                                  <div className="truncate">
+                                    ARN:{" "}
+                                    {
+                                      (deployment as AgentCoreDeployment)
+                                        .agent_runtime_arn
+                                    }
+                                  </div>
                                 </div>
                               </div>
                             )}
@@ -1185,51 +1953,107 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
                         ) : lambdaDeployment ? (
                           <div className="text-xs text-gray-500 mt-1 space-y-1 min-w-0">
                             {/* Sync function details */}
-                            {lambdaDeployment.deployment_result.python_function_arn && (
+                            {lambdaDeployment.deployment_result
+                              .python_function_arn && (
                               <div className="min-w-0">
-                                <span className="font-medium text-blue-600">Sync:</span>
+                                <span className="font-medium text-blue-600">
+                                  Sync:
+                                </span>
                                 <div className="ml-2 min-w-0">
-                                  <div className="truncate">ARN: {lambdaDeployment.deployment_result.python_function_arn}</div>
-                                  {lambdaDeployment.deployment_result.sync_function_url && (
-                                    <div className="truncate">URL: {lambdaDeployment.deployment_result.sync_function_url}</div>
+                                  <div className="truncate">
+                                    ARN:{" "}
+                                    {
+                                      lambdaDeployment.deployment_result
+                                        .python_function_arn
+                                    }
+                                  </div>
+                                  {lambdaDeployment.deployment_result
+                                    .sync_function_url && (
+                                    <div className="truncate">
+                                      URL:{" "}
+                                      {
+                                        lambdaDeployment.deployment_result
+                                          .sync_function_url
+                                      }
+                                    </div>
                                   )}
                                 </div>
                               </div>
                             )}
                             {/* Stream function details */}
-                            {lambdaDeployment.deployment_result.python_stream_function_arn && (
+                            {lambdaDeployment.deployment_result
+                              .python_stream_function_arn && (
                               <div className="min-w-0">
-                                <span className="font-medium text-green-600">Stream:</span>
+                                <span className="font-medium text-green-600">
+                                  Stream:
+                                </span>
                                 <div className="ml-2 min-w-0">
-                                  <div className="truncate">ARN: {lambdaDeployment.deployment_result.python_stream_function_arn}</div>
-                                  {lambdaDeployment.deployment_result.stream_function_url && (
-                                    <div className="truncate">URL: {lambdaDeployment.deployment_result.stream_function_url}</div>
+                                  <div className="truncate">
+                                    ARN:{" "}
+                                    {
+                                      lambdaDeployment.deployment_result
+                                        .python_stream_function_arn
+                                    }
+                                  </div>
+                                  {lambdaDeployment.deployment_result
+                                    .stream_function_url && (
+                                    <div className="truncate">
+                                      URL:{" "}
+                                      {
+                                        lambdaDeployment.deployment_result
+                                          .stream_function_url
+                                      }
+                                    </div>
                                   )}
                                 </div>
                               </div>
                             )}
                             {/* Fallback for old deployment format */}
-                            {!lambdaDeployment.deployment_result.python_function_arn && lambdaDeployment.deployment_result.function_arn && (
-                              <div className="truncate">
-                                ARN: {lambdaDeployment.deployment_result.function_arn}
-                              </div>
-                            )}
+                            {!lambdaDeployment.deployment_result
+                              .python_function_arn &&
+                              lambdaDeployment.deployment_result
+                                .function_arn && (
+                                <div className="truncate">
+                                  ARN:{" "}
+                                  {
+                                    lambdaDeployment.deployment_result
+                                      .function_arn
+                                  }
+                                </div>
+                              )}
                           </div>
-                        ) : deployment.deployment_type === 'ecs-fargate' ? (
+                        ) : deployment.deployment_type === "ecs-fargate" ? (
                           <div className="text-xs text-gray-500 mt-1 space-y-1 min-w-0">
                             {/* ECS Service Details - Display only sync or stream based on capability */}
-                            {(deployment as ECSDeployment).deployment_result.streaming_capable ? (
+                            {(deployment as ECSDeployment).deployment_result
+                              .streaming_capable ? (
                               <div className="min-w-0">
-                                <span className="font-medium text-green-600">Stream:</span>
+                                <span className="font-medium text-green-600">
+                                  Stream:
+                                </span>
                                 <div className="ml-2 min-w-0">
-                                  <div className="truncate">{(deployment as ECSDeployment).deployment_result.service_endpoint}/invoke-stream</div>
+                                  <div className="truncate">
+                                    {
+                                      (deployment as ECSDeployment)
+                                        .deployment_result.service_endpoint
+                                    }
+                                    /invoke-stream
+                                  </div>
                                 </div>
                               </div>
                             ) : (
                               <div className="min-w-0">
-                                <span className="font-medium text-blue-600">Sync:</span>
+                                <span className="font-medium text-blue-600">
+                                  Sync:
+                                </span>
                                 <div className="ml-2 min-w-0">
-                                  <div className="truncate">{(deployment as ECSDeployment).deployment_result.service_endpoint}/invoke</div>
+                                  <div className="truncate">
+                                    {
+                                      (deployment as ECSDeployment)
+                                        .deployment_result.service_endpoint
+                                    }
+                                    /invoke
+                                  </div>
                                 </div>
                               </div>
                             )}
@@ -1256,74 +2080,175 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
 
         {/* Agent Details */}
         {selectedAgent && (
-          <div className={`p-3 border rounded-md ${
-            selectedAgent.deployment_type === 'agentcore'
-              ? 'bg-purple-50 border-purple-200'
-              : selectedAgent.deployment_type === 'lambda'
-              ? 'bg-orange-50 border-orange-200'
-              : 'bg-teal-50 border-teal-200'
-          }`}>
-            <h4 className={`text-sm font-medium mb-2 ${
-              selectedAgent.deployment_type === 'agentcore'
-                ? 'text-purple-900'
-                : selectedAgent.deployment_type === 'lambda'
-                ? 'text-orange-900'
-                : 'text-teal-900'
-            }`}>
-              {selectedAgent.deployment_type === 'agentcore' ? 'AgentCore' :
-               selectedAgent.deployment_type === 'lambda' ? 'Lambda' : 'ECS Fargate'} Details
+          <div
+            className={`p-3 border rounded-md ${
+              selectedAgent.deployment_type === "agentcore"
+                ? "bg-purple-50 border-purple-200"
+                : selectedAgent.deployment_type === "lambda"
+                ? "bg-orange-50 border-orange-200"
+                : "bg-teal-50 border-teal-200"
+            }`}
+          >
+            <h4
+              className={`text-sm font-medium mb-2 ${
+                selectedAgent.deployment_type === "agentcore"
+                  ? "text-purple-900"
+                  : selectedAgent.deployment_type === "lambda"
+                  ? "text-orange-900"
+                  : "text-teal-900"
+              }`}
+            >
+              {selectedAgent.deployment_type === "agentcore"
+                ? "AgentCore"
+                : selectedAgent.deployment_type === "lambda"
+                ? "Lambda"
+                : "ECS Fargate"}{" "}
+              Details
             </h4>
-            <div className={`space-y-1 text-xs ${
-              selectedAgent.deployment_type === 'agentcore'
-                ? 'text-purple-800'
-                : selectedAgent.deployment_type === 'lambda'
-                ? 'text-orange-800'
-                : 'text-teal-800'
-            }`}>
-              {selectedAgent.deployment_type === 'agentcore' ? (
+            <div
+              className={`space-y-1 text-xs ${
+                selectedAgent.deployment_type === "agentcore"
+                  ? "text-purple-800"
+                  : selectedAgent.deployment_type === "lambda"
+                  ? "text-orange-800"
+                  : "text-teal-800"
+              }`}
+            >
+              {selectedAgent.deployment_type === "agentcore" ? (
                 <>
-                  <p><strong>Name:</strong> {(selectedAgent as AgentCoreDeployment).agent_runtime_name}</p>
-                  <p><strong>Region:</strong> {selectedAgent.region}</p>
-                  <p><strong>Method:</strong> {(selectedAgent as AgentCoreDeployment).deployment_method}</p>
-                  <p><strong>Network:</strong> {(selectedAgent as AgentCoreDeployment).network_mode}</p>
-                  <p><strong>Deployed:</strong> {new Date((selectedAgent as AgentCoreDeployment).saved_at).toLocaleString()}</p>
+                  <p>
+                    <strong>Name:</strong>{" "}
+                    {(selectedAgent as AgentCoreDeployment).agent_runtime_name}
+                  </p>
+                  <p>
+                    <strong>Region:</strong> {selectedAgent.region}
+                  </p>
+                  <p>
+                    <strong>Method:</strong>{" "}
+                    {(selectedAgent as AgentCoreDeployment).deployment_method}
+                  </p>
+                  <p>
+                    <strong>Network:</strong>{" "}
+                    {(selectedAgent as AgentCoreDeployment).network_mode}
+                  </p>
+                  <p>
+                    <strong>Deployed:</strong>{" "}
+                    {new Date(
+                      (selectedAgent as AgentCoreDeployment).saved_at
+                    ).toLocaleString()}
+                  </p>
                 </>
-              ) : selectedAgent.deployment_type === 'lambda' ? (
+              ) : selectedAgent.deployment_type === "lambda" ? (
                 <>
-                  <p><strong>Name:</strong> {(selectedAgent as LambdaDeployment).agent_name}</p>
-                  <p><strong>Region:</strong> {selectedAgent.region}</p>
-                  <p><strong>Type:</strong> Lambda Function</p>
-                  {(selectedAgent as LambdaDeployment).deployment_result.api_endpoint && (
-                    <p><strong>API Endpoint:</strong> Available</p>
+                  <p>
+                    <strong>Name:</strong>{" "}
+                    {(selectedAgent as LambdaDeployment).agent_name}
+                  </p>
+                  <p>
+                    <strong>Region:</strong> {selectedAgent.region}
+                  </p>
+                  <p>
+                    <strong>Type:</strong> Lambda Function
+                  </p>
+                  {(selectedAgent as LambdaDeployment).deployment_result
+                    .api_endpoint && (
+                    <p>
+                      <strong>API Endpoint:</strong> Available
+                    </p>
                   )}
-                  {(selectedAgent as LambdaDeployment).deployment_result.streaming_capable !== undefined && (
-                    <p><strong>Streaming:</strong> {(selectedAgent as LambdaDeployment).deployment_result.streaming_capable ? 'Supported' : 'Not Supported'}</p>
+                  {(selectedAgent as LambdaDeployment).deployment_result
+                    .streaming_capable !== undefined && (
+                    <p>
+                      <strong>Streaming:</strong>{" "}
+                      {(selectedAgent as LambdaDeployment).deployment_result
+                        .streaming_capable
+                        ? "Supported"
+                        : "Not Supported"}
+                    </p>
                   )}
-                  {(selectedAgent as LambdaDeployment).deployment_result.deployment_type && (
-                    <p><strong>Deployment:</strong> {(selectedAgent as LambdaDeployment).deployment_result.deployment_type === 'streaming' ? 'HTTP API (Streaming)' : 'REST API (Regular)'}</p>
+                  {(selectedAgent as LambdaDeployment).deployment_result
+                    .deployment_type && (
+                    <p>
+                      <strong>Deployment:</strong>{" "}
+                      {(selectedAgent as LambdaDeployment).deployment_result
+                        .deployment_type === "streaming"
+                        ? "HTTP API (Streaming)"
+                        : "REST API (Regular)"}
+                    </p>
                   )}
-                  <p><strong>Deployed:</strong> {new Date((selectedAgent as LambdaDeployment).created_at).toLocaleString()}</p>
+                  <p>
+                    <strong>Deployed:</strong>{" "}
+                    {new Date(
+                      (selectedAgent as LambdaDeployment).created_at
+                    ).toLocaleString()}
+                  </p>
                 </>
               ) : (
                 <>
-                  <p><strong>Name:</strong> {(selectedAgent as ECSDeployment).agent_name}</p>
-                  <p><strong>Region:</strong> {selectedAgent.region}</p>
-                  <p><strong>Type:</strong> ECS Fargate Service</p>
-                  <p><strong>Service:</strong> {(selectedAgent as ECSDeployment).deployment_result.service_name}</p>
+                  <p>
+                    <strong>Name:</strong>{" "}
+                    {(selectedAgent as ECSDeployment).agent_name}
+                  </p>
+                  <p>
+                    <strong>Region:</strong> {selectedAgent.region}
+                  </p>
+                  <p>
+                    <strong>Type:</strong> ECS Fargate Service
+                  </p>
+                  <p>
+                    <strong>Service:</strong>{" "}
+                    {
+                      (selectedAgent as ECSDeployment).deployment_result
+                        .service_name
+                    }
+                  </p>
                   <div className="mt-2 space-y-1">
-                    <p><strong>📡 Endpoint:</strong></p>
+                    <p>
+                      <strong>📡 Endpoint:</strong>
+                    </p>
                     <div className="ml-2 space-y-1">
-                      {(selectedAgent as ECSDeployment).deployment_result.streaming_capable ? (
-                        <p className="font-medium text-green-600">Stream: <code className="bg-teal-100 px-1 rounded text-xs">{(selectedAgent as ECSDeployment).deployment_result.service_endpoint}/invoke-stream</code></p>
+                      {(selectedAgent as ECSDeployment).deployment_result
+                        .streaming_capable ? (
+                        <p className="font-medium text-green-600">
+                          Stream:{" "}
+                          <code className="bg-teal-100 px-1 rounded text-xs">
+                            {
+                              (selectedAgent as ECSDeployment).deployment_result
+                                .service_endpoint
+                            }
+                            /invoke-stream
+                          </code>
+                        </p>
                       ) : (
-                        <p className="font-medium text-blue-600">Sync: <code className="bg-teal-100 px-1 rounded text-xs">{(selectedAgent as ECSDeployment).deployment_result.service_endpoint}/invoke</code></p>
+                        <p className="font-medium text-blue-600">
+                          Sync:{" "}
+                          <code className="bg-teal-100 px-1 rounded text-xs">
+                            {
+                              (selectedAgent as ECSDeployment).deployment_result
+                                .service_endpoint
+                            }
+                            /invoke
+                          </code>
+                        </p>
                       )}
                     </div>
                   </div>
-                  {(selectedAgent as ECSDeployment).deployment_result.streaming_capable !== undefined && (
-                    <p><strong>Mode:</strong> {(selectedAgent as ECSDeployment).deployment_result.streaming_capable ? 'Streaming' : 'Synchronous'}</p>
+                  {(selectedAgent as ECSDeployment).deployment_result
+                    .streaming_capable !== undefined && (
+                    <p>
+                      <strong>Mode:</strong>{" "}
+                      {(selectedAgent as ECSDeployment).deployment_result
+                        .streaming_capable
+                        ? "Streaming"
+                        : "Synchronous"}
+                    </p>
                   )}
-                  <p><strong>Deployed:</strong> {new Date((selectedAgent as ECSDeployment).created_at).toLocaleString()}</p>
+                  <p>
+                    <strong>Deployed:</strong>{" "}
+                    {new Date(
+                      (selectedAgent as ECSDeployment).created_at
+                    ).toLocaleString()}
+                  </p>
                 </>
               )}
             </div>
@@ -1332,7 +2257,9 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
 
         {/* Payload Input */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">Payload (JSON)</label>
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            Payload (JSON)
+          </label>
           <textarea
             value={payload}
             onChange={(e) => setPayload(e.target.value)}
@@ -1342,11 +2269,12 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
           />
         </div>
 
-
         {/* Session ID - Only for AgentCore */}
-        {selectedAgent && selectedAgent.deployment_type === 'agentcore' && (
+        {selectedAgent && selectedAgent.deployment_type === "agentcore" && (
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Session ID (Required for AgentCore)</label>
+            <label className="block text-sm font-medium text-gray-700 mb-2">
+              Session ID (Required for AgentCore)
+            </label>
             <div className="flex gap-2">
               <input
                 type="text"
@@ -1365,7 +2293,6 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
           </div>
         )}
 
-
         {/* Invoke Button */}
         <div>
           <button
@@ -1373,240 +2300,315 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
             disabled={
               !selectedAgent ||
               !payload ||
-              (selectedAgent?.deployment_type === 'agentcore' && !sessionId) ||
+              (selectedAgent?.deployment_type === "agentcore" && !sessionId) ||
               isInvoking
             }
             className="w-full px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isInvoking
-              ? selectedAgent?.deployment_type === 'ecs-fargate'
+              ? selectedAgent?.deployment_type === "ecs-fargate"
                 ? isStreamingCapable
-                  ? 'Streaming...'
-                  : 'Invoking...'
-                : selectedAgent?.deployment_type === 'lambda'
-                ? 'Invoking...'
+                  ? "Streaming..."
+                  : "Invoking..."
+                : selectedAgent?.deployment_type === "lambda"
+                ? "Invoking..."
                 : isStreamingCapable
-                ? 'Streaming...'
-                : 'Invoking...'
-              : selectedAgent?.deployment_type === 'lambda'
-                ? 'Invoke Lambda Function'
-                : selectedAgent?.deployment_type === 'ecs-fargate'
-                ? isStreamingCapable
-                  ? 'Invoke ECS Service (Stream)'
-                  : 'Invoke ECS Service (Sync)'
-                : isStreamingCapable
-                  ? 'Invoke AgentCore Agent'
-                  : 'Invoke AgentCore Agent'
-            }
+                ? "Streaming..."
+                : "Invoking..."
+              : selectedAgent?.deployment_type === "lambda"
+              ? "Invoke Lambda Function"
+              : selectedAgent?.deployment_type === "ecs-fargate"
+              ? isStreamingCapable
+                ? "Invoke ECS Service (Stream)"
+                : "Invoke ECS Service (Sync)"
+              : isStreamingCapable
+              ? "Invoke AgentCore Agent"
+              : "Invoke AgentCore Agent"}
           </button>
         </div>
 
         {/* Streaming Result (Lambda) - shown during and after streaming */}
-        {streamingResult && selectedAgent?.deployment_type === 'lambda' && (
+        {streamingResult && selectedAgent?.deployment_type === "lambda" && (
           <div>
             <h4 className="text-sm font-medium text-gray-900 mb-2 flex items-center gap-2">
               <Waves className="h-4 w-4 text-blue-600 animate-pulse" />
               Streaming Response
+              {debugInfo.steps.length > 0 && (
+                <div className="flex items-center space-x-1 text-xs text-purple-600">
+                  <Bug className="w-3 h-3" />
+                  <span>{debugInfo.steps.length} debug events</span>
+                </div>
+              )}
             </h4>
-            <div className="bg-black text-green-400 p-3 rounded text-xs font-mono overflow-auto max-h-64">
+            <div className="bg-black text-green-400 p-3 rounded text-xs font-mono overflow-auto max-h-[40vh]">
               <div className="whitespace-pre-wrap">
                 {streamingResult}
-                {isInvoking && (
-                  <span className="animate-pulse">▋</span>
-                )}
+                {isInvoking && <span className="animate-pulse">▋</span>}
               </div>
             </div>
           </div>
         )}
 
         {/* Streaming Result (ECS) - shown during and after streaming */}
-        {streamingResult && selectedAgent?.deployment_type === 'ecs-fargate' && isStreamingCapable && (
-          <div>
-            <h4 className="text-sm font-medium text-gray-900 mb-2 flex items-center gap-2">
-              <Waves className="h-4 w-4 text-teal-600 animate-pulse" />
-              ECS Streaming Response
-            </h4>
-            <div className="bg-black text-green-400 p-3 rounded text-xs font-mono overflow-auto max-h-64">
-              <div className="whitespace-pre-wrap">
-                {streamingResult}
-                {isInvoking && (
-                  <span className="animate-pulse">▋</span>
+        {streamingResult &&
+          selectedAgent?.deployment_type === "ecs-fargate" &&
+          isStreamingCapable && (
+            <div>
+              <h4 className="text-sm font-medium text-gray-900 mb-2 flex items-center gap-2">
+                <Waves className="h-4 w-4 text-teal-600 animate-pulse" />
+                ECS Streaming Response
+                {debugInfo.steps.length > 0 && (
+                  <div className="flex items-center space-x-1 text-xs text-purple-600">
+                    <Bug className="w-3 h-3" />
+                    <span>{debugInfo.steps.length} debug events</span>
+                  </div>
                 )}
+              </h4>
+              <div className="bg-black text-green-400 p-3 rounded text-xs font-mono overflow-auto max-h-[40vh]">
+                <div className="whitespace-pre-wrap">
+                  {streamingResult}
+                  {isInvoking && <span className="animate-pulse">▋</span>}
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
 
         {/* Streaming Response (AgentCore) */}
-        {((isInvoking && isStreamingCapable) || streamContent.length > 0) && selectedAgent?.deployment_type === 'agentcore' && (
-          <div>
-            <h4 className="text-sm font-medium text-gray-900 mb-2">
-              Streaming Response
-              {(isInvoking && isStreamingCapable) && (
-                <span className="ml-2 inline-flex items-center px-2 py-1 rounded-full text-xs bg-blue-100 text-blue-800">
-                  <div className="w-2 h-2 bg-blue-600 rounded-full animate-pulse mr-1"></div>
-                  Streaming...
-                </span>
-              )}
-            </h4>
-            <div className="bg-black text-green-400 p-3 rounded text-xs font-mono overflow-auto max-h-64">
-              <div className="whitespace-pre-wrap">
-                {streamContent.map((chunk, index) => (
-                  <span key={index}>{chunk}</span>
-                ))}
-                {(isInvoking && isStreamingCapable) && (
-                  <span className="animate-pulse">▋</span>
+        {((isInvoking && isStreamingCapable) || streamContent.length > 0) &&
+          selectedAgent?.deployment_type === "agentcore" && (
+            <div>
+              <h4 className="text-sm font-medium text-gray-900 mb-2 flex items-center gap-2">
+                Streaming Response
+                {isInvoking && isStreamingCapable && (
+                  <span className="ml-2 inline-flex items-center px-2 py-1 rounded-full text-xs bg-blue-100 text-blue-800">
+                    <div className="w-2 h-2 bg-blue-600 rounded-full animate-pulse mr-1"></div>
+                    Streaming...
+                  </span>
                 )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Invoke Result */}
-        {invokeResult && (
-          (selectedAgent?.deployment_type === 'agentcore' && !((isInvoking && isStreamingCapable) || streamContent.length > 0)) ||
-          (selectedAgent?.deployment_type === 'lambda' && !streamingResult) ||
-          (selectedAgent?.deployment_type === 'ecs-fargate' && !(isStreamingCapable && streamingResult))
-        ) && (
-          <div>
-            <h4 className="text-sm font-medium text-gray-900 mb-2">
-              {isStreamingCapable ? 'Final Result' : 'Invoke Result'}
-            </h4>
-
-            {/* Show streaming capability info if available */}
-            {invokeResult.success && (invokeResult.streaming_available === false || invokeResult.streaming_requested) && (
-              <div className="mb-2 p-2 bg-yellow-50 border border-yellow-200 rounded text-xs text-yellow-800">
-                {invokeResult.streaming_available === false ? (
-                  <div className="flex items-center gap-1">
-                    <span>ℹ️</span>
-                    <span>Generated code does not support streaming. {invokeResult.message || 'Agent executed in regular mode.'}</span>
+                {debugInfo.steps.length > 0 && (
+                  <div className="flex items-center space-x-1 text-xs text-purple-600">
+                    <Bug className="w-3 h-3" />
+                    <span>{debugInfo.steps.length} debug events</span>
                   </div>
-                ) : invokeResult.streaming_captured ? (
-                  <div className="flex items-center gap-1">
-                    <span>✅</span>
-                    <span>Streaming output captured ({invokeResult.chunks_captured} chunks)</span>
-                  </div>
-                ) : invokeResult.streaming_simulated ? (
-                  <div className="flex items-center gap-1">
-                    <span>🔄</span>
-                    <span>Streaming simulated ({invokeResult.chunks_collected} chunks collected)</span>
-                  </div>
-                ) : invokeResult.streaming_fallback ? (
-                  <div className="flex items-center gap-1">
-                    <span>⚠️</span>
-                    <span>Streaming fallback used - executed in regular mode</span>
-                  </div>
-                ) : null}
-              </div>
-            )}
-
-            <div className={`p-3 rounded overflow-auto max-h-64 ${
-              invokeResult.success
-                ? 'bg-black text-green-400 text-xs font-mono'
-                : 'bg-red-50 border border-red-200 text-red-800 text-sm'
-            }`}>
-              {invokeResult.success ? (
-                // Show only the agent's response for successful invocations
-                <div className="whitespace-pre-wrap font-normal">
-                  {(() => {
-                    // For streaming, show the accumulated result
-                    if (isStreamingCapable && streamingResult) {
-                      return streamingResult;
-                    }
-
-                    // Handle Function URL response format
-                    let responseText = 'Agent executed successfully (no response)';
-
-                    // Check if invokeResult itself has the Function URL format
-                    if (invokeResult.success && invokeResult.response) {
-                      responseText = invokeResult.response;
-                    } else if (invokeResult.response_data) {
-                      // Handle nested response_data
-                      const responseData = invokeResult.response_data;
-
-                      if (typeof responseData === 'object' && responseData !== null) {
-                        // Check for Function URL response format {success: true, response: "..."}
-                        if (responseData.success && responseData.response) {
-                          responseText = responseData.response;
-                        }
-                        // Check for Lambda response format {statusCode, body}
-                        else if ('statusCode' in responseData && 'body' in responseData) {
-                          try {
-                            const bodyData = typeof responseData.body === 'string'
-                              ? JSON.parse(responseData.body)
-                              : responseData.body;
-
-                            if (bodyData && typeof bodyData === 'object' && 'response' in bodyData) {
-                              responseText = bodyData.response;
-                            } else if (bodyData && typeof bodyData === 'object' && 'success' in bodyData) {
-                              responseText = bodyData.success ? (bodyData.response || 'Success') : (bodyData.error || 'Failed');
-                            } else {
-                              responseText = typeof bodyData === 'string' ? bodyData : JSON.stringify(bodyData);
-                            }
-                          } catch (e) {
-                            responseText = JSON.stringify(responseData.body);
-                          }
-                        }
-                        // Other object formats
-                        else {
-                          responseText = JSON.stringify(responseData);
-                        }
-                      } else if (typeof responseData === 'string') {
-                        // Try to parse string response
-                        if (responseData.startsWith('{')) {
-                          try {
-                            const parsed = JSON.parse(responseData);
-                            if (parsed.success && parsed.response) {
-                              responseText = parsed.response;
-                            } else {
-                              responseText = responseData;
-                            }
-                          } catch (e) {
-                            responseText = responseData;
-                          }
-                        } else {
-                          responseText = responseData;
-                        }
-                      }
-                    }
-
-                    // Ensure we always return a string for React rendering
-                    return typeof responseText === 'string' ? responseText : JSON.stringify(responseText);
-                  })()}
-                </div>
-              ) : (
-                // Show error message for failed invocations
-                <div>
-                  <div className="font-medium mb-2">Error:</div>
-                  <div className="whitespace-pre-wrap font-normal">
-                    {invokeResult.error || 'Unknown error occurred'}
-                  </div>
-                </div>
-              )}
-            </div>
-            {/* Show execution details in a smaller, less prominent way */}
-            {invokeResult.success && invokeResult.execution_context && (
-              <div className="mt-2 text-xs text-gray-500">
-                <div className="flex justify-between">
-                  <span>Function: {invokeResult.execution_context.function_name}</span>
-                  {invokeResult.execution_context.remaining_time && (
-                    <span>Remaining: {Math.round(invokeResult.execution_context.remaining_time / 1000)}s</span>
+                )}
+              </h4>
+              <div className="bg-black text-green-400 p-3 rounded text-xs font-mono overflow-auto max-h-[40vh]">
+                <div className="whitespace-pre-wrap">
+                  {streamContent.map((chunk, index) => (
+                    <span key={index}>{chunk}</span>
+                  ))}
+                  {isInvoking && isStreamingCapable && (
+                    <span className="animate-pulse">▋</span>
                   )}
                 </div>
-                {invokeResult.execution_time && (
-                  <div className="mt-1">
-                    <span>Execution time: {invokeResult.execution_time.toFixed(2)}s</span>
+              </div>
+            </div>
+          )}
+
+        {/* Invoke Result */}
+        {invokeResult &&
+          ((selectedAgent?.deployment_type === "agentcore" &&
+            !(
+              (isInvoking && isStreamingCapable) ||
+              streamContent.length > 0
+            )) ||
+            (selectedAgent?.deployment_type === "lambda" && !streamingResult) ||
+            (selectedAgent?.deployment_type === "ecs-fargate" &&
+              !(isStreamingCapable && streamingResult))) && (
+            <div>
+              <h4 className="text-sm font-medium text-gray-900 mb-2">
+                {isStreamingCapable ? "Final Result" : "Invoke Result"}
+              </h4>
+
+              {/* Show streaming capability info if available */}
+              {invokeResult.success &&
+                (invokeResult.streaming_available === false ||
+                  invokeResult.streaming_requested) && (
+                  <div className="mb-2 p-2 bg-yellow-50 border border-yellow-200 rounded text-xs text-yellow-800">
+                    {invokeResult.streaming_available === false ? (
+                      <div className="flex items-center gap-1">
+                        <span>ℹ️</span>
+                        <span>
+                          Generated code does not support streaming.{" "}
+                          {invokeResult.message ||
+                            "Agent executed in regular mode."}
+                        </span>
+                      </div>
+                    ) : invokeResult.streaming_captured ? (
+                      <div className="flex items-center gap-1">
+                        <span>✅</span>
+                        <span>
+                          Streaming output captured (
+                          {invokeResult.chunks_captured} chunks)
+                        </span>
+                      </div>
+                    ) : invokeResult.streaming_simulated ? (
+                      <div className="flex items-center gap-1">
+                        <span>🔄</span>
+                        <span>
+                          Streaming simulated ({invokeResult.chunks_collected}{" "}
+                          chunks collected)
+                        </span>
+                      </div>
+                    ) : invokeResult.streaming_fallback ? (
+                      <div className="flex items-center gap-1">
+                        <span>⚠️</span>
+                        <span>
+                          Streaming fallback used - executed in regular mode
+                        </span>
+                      </div>
+                    ) : null}
                   </div>
                 )}
-                {(invokeResult.streaming_via || invokeResult.invocation_via) && (
-                  <div className="mt-1">
-                    <span>Via: {invokeResult.streaming_via || invokeResult.invocation_via}</span>
+
+              <div
+                className={`p-3 rounded overflow-auto max-h-[40vh] ${
+                  invokeResult.success
+                    ? "bg-black text-green-400 text-xs font-mono"
+                    : "bg-red-50 border border-red-200 text-red-800 text-sm"
+                }`}
+              >
+                {invokeResult.success ? (
+                  // Show only the agent's response for successful invocations
+                  <div className="whitespace-pre-wrap font-normal">
+                    {(() => {
+                      // For streaming, show the accumulated result
+                      if (isStreamingCapable && streamingResult) {
+                        return streamingResult;
+                      }
+
+                      // Handle Function URL response format
+                      let responseText =
+                        "Agent executed successfully (no response)";
+
+                      // Check if invokeResult itself has the Function URL format
+                      if (invokeResult.success && invokeResult.response) {
+                        responseText = invokeResult.response;
+                      } else if (invokeResult.response_data) {
+                        // Handle nested response_data
+                        const responseData = invokeResult.response_data;
+
+                        if (
+                          typeof responseData === "object" &&
+                          responseData !== null
+                        ) {
+                          // Check for Function URL response format {success: true, response: "..."}
+                          if (responseData.success && responseData.response) {
+                            responseText = responseData.response;
+                          }
+                          // Check for Lambda response format {statusCode, body}
+                          else if (
+                            "statusCode" in responseData &&
+                            "body" in responseData
+                          ) {
+                            try {
+                              const bodyData =
+                                typeof responseData.body === "string"
+                                  ? JSON.parse(responseData.body)
+                                  : responseData.body;
+
+                              if (
+                                bodyData &&
+                                typeof bodyData === "object" &&
+                                "response" in bodyData
+                              ) {
+                                responseText = bodyData.response;
+                              } else if (
+                                bodyData &&
+                                typeof bodyData === "object" &&
+                                "success" in bodyData
+                              ) {
+                                responseText = bodyData.success
+                                  ? bodyData.response || "Success"
+                                  : bodyData.error || "Failed";
+                              } else {
+                                responseText =
+                                  typeof bodyData === "string"
+                                    ? bodyData
+                                    : JSON.stringify(bodyData);
+                              }
+                            } catch (e) {
+                              responseText = JSON.stringify(responseData.body);
+                            }
+                          }
+                          // Other object formats
+                          else {
+                            responseText = JSON.stringify(responseData);
+                          }
+                        } else if (typeof responseData === "string") {
+                          // Try to parse string response
+                          if (responseData.startsWith("{")) {
+                            try {
+                              const parsed = JSON.parse(responseData);
+                              if (parsed.success && parsed.response) {
+                                responseText = parsed.response;
+                              } else {
+                                responseText = responseData;
+                              }
+                            } catch (e) {
+                              responseText = responseData;
+                            }
+                          } else {
+                            responseText = responseData;
+                          }
+                        }
+                      }
+
+                      // Ensure we always return a string for React rendering
+                      return typeof responseText === "string"
+                        ? responseText
+                        : JSON.stringify(responseText);
+                    })()}
+                  </div>
+                ) : (
+                  // Show error message for failed invocations
+                  <div>
+                    <div className="font-medium mb-2">Error:</div>
+                    <div className="whitespace-pre-wrap font-normal">
+                      {invokeResult.error || "Unknown error occurred"}
+                    </div>
                   </div>
                 )}
               </div>
-            )}
-          </div>
-        )}
+              {/* Show execution details in a smaller, less prominent way */}
+              {invokeResult.success && invokeResult.execution_context && (
+                <div className="mt-2 text-xs text-gray-500">
+                  <div className="flex justify-between">
+                    <span>
+                      Function: {invokeResult.execution_context.function_name}
+                    </span>
+                    {invokeResult.execution_context.remaining_time && (
+                      <span>
+                        Remaining:{" "}
+                        {Math.round(
+                          invokeResult.execution_context.remaining_time / 1000
+                        )}
+                        s
+                      </span>
+                    )}
+                  </div>
+                  {invokeResult.execution_time && (
+                    <div className="mt-1">
+                      <span>
+                        Execution time: {invokeResult.execution_time.toFixed(2)}
+                        s
+                      </span>
+                    </div>
+                  )}
+                  {(invokeResult.streaming_via ||
+                    invokeResult.invocation_via) && (
+                    <div className="mt-1">
+                      <span>
+                        Via:{" "}
+                        {invokeResult.streaming_via ||
+                          invokeResult.invocation_via}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
       </div>
 
       {/* Streaming Warning Modal */}
@@ -1615,8 +2617,18 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
           <div className="bg-white rounded-lg p-6 max-w-md mx-4 shadow-xl">
             <div className="flex items-center mb-4">
               <div className="flex-shrink-0">
-                <svg className="h-8 w-8 text-yellow-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.732-.833-2.464 0L4.35 16.5c-.77.833.192 2.5 1.732 2.5z" />
+                <svg
+                  className="h-8 w-8 text-yellow-500"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.732-.833-2.464 0L4.35 16.5c-.77.833.192 2.5 1.732 2.5z"
+                  />
                 </svg>
               </div>
               <div className="ml-3">
@@ -1628,18 +2640,20 @@ export function InvokePanel({ className = '' }: InvokePanelProps) {
 
             <div className="mb-6">
               <p className="text-sm text-gray-600 mb-3">
-                The deployed Lambda function was generated with non-streaming code, but you requested streaming mode.
+                The deployed Lambda function was generated with non-streaming
+                code, but you requested streaming mode.
               </p>
-              <p className="text-sm text-gray-600 mb-3">
-                To enable streaming:
-              </p>
+              <p className="text-sm text-gray-600 mb-3">To enable streaming:</p>
               <ol className="text-sm text-gray-600 list-decimal list-inside space-y-1 ml-2">
                 <li>Go back to the flow editor</li>
                 <li>Select your Agent node</li>
-                <li>Check the "Enable Streaming" checkbox in the property panel</li>
+                <li>
+                  Check the "Enable Streaming" checkbox in the property panel
+                </li>
                 <li>Regenerate and redeploy the Lambda function</li>
                 <li className="text-xs text-gray-500 italic">
-                  (The new deployment will use HTTP API with Response Streaming support)
+                  (The new deployment will use HTTP API with Response Streaming
+                  support)
                 </li>
               </ol>
             </div>

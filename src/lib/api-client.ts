@@ -3,7 +3,12 @@
  * Handles communication between frontend and FastAPI backend
  */
 
-import { validatePathComponents, validateProjectOnly, validateProjectAndVersion, ValidationError } from './validation';
+import {
+  validatePathComponents,
+  validateProjectOnly,
+  validateProjectAndVersion,
+  ValidationError,
+} from "./validation";
 import type {
   ConversationSession,
   ChatMessage,
@@ -11,8 +16,8 @@ import type {
   ChatRequest,
   ChatResponse,
   ConversationListResponse,
-  ConversationHistoryResponse
-} from './conversation-types';
+  ConversationHistoryResponse,
+} from "./conversation-types";
 
 // API base URL configuration using Vite proxy
 const getApiBaseUrl = (): string => {
@@ -24,7 +29,7 @@ const getApiBaseUrl = (): string => {
   // Use relative URLs to leverage Vite proxy in both dev and production
   // This routes requests through the frontend server (port 5173) to backend (port 8000)
   // Benefits: Only one port exposed, better security, simplified networking
-  return '';
+  return "";
 };
 
 const API_BASE_URL = getApiBaseUrl();
@@ -34,7 +39,10 @@ export interface ExecutionRequest {
   input_data?: string;
   project_id?: string;
   version?: string;
-  flow_data?: { nodes: Record<string, unknown>[]; edges: Record<string, unknown>[] };
+  flow_data?: {
+    nodes: Record<string, unknown>[];
+    edges: Record<string, unknown>[];
+  };
   // API Keys for secure environment variable handling
   openai_api_key?: string;
 }
@@ -135,7 +143,7 @@ export interface ArtifactRequest {
   version: string;
   execution_id: string;
   content: string;
-  file_type: 'generate.py' | 'flow.json' | 'result.json' | 'metadata.json';
+  file_type: "generate.py" | "flow.json" | "result.json" | "metadata.json";
 }
 
 export interface ArtifactResponse {
@@ -198,18 +206,23 @@ class ApiClient {
     this.baseUrl = baseUrl;
   }
 
-  private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  private async request<T>(
+    endpoint: string,
+    options: RequestInit = {}
+  ): Promise<T> {
     const url = `${this.baseUrl}${endpoint}`;
     const response = await fetch(url, {
       headers: {
-        'Content-Type': 'application/json',
+        "Content-Type": "application/json",
         ...options.headers,
       },
       ...options,
     });
 
     if (!response.ok) {
-      throw new Error(`API request failed: ${response.status} ${response.statusText}`);
+      throw new Error(
+        `API request failed: ${response.status} ${response.statusText}`
+      );
     }
 
     return response.json();
@@ -217,12 +230,12 @@ class ApiClient {
 
   // Health check
   async healthCheck(): Promise<{ status: string; timestamp: string }> {
-    return this.request('/health');
+    return this.request("/health");
   }
 
   // Project Management
   async getProjects(): Promise<{ projects: ProjectData[] }> {
-    return this.request('/api/projects');
+    return this.request("/api/projects");
   }
 
   async getProject(projectId: string): Promise<ProjectData> {
@@ -230,30 +243,33 @@ class ApiClient {
   }
 
   async createProject(project: ProjectData): Promise<ProjectData> {
-    return this.request('/api/projects', {
-      method: 'POST',
+    return this.request("/api/projects", {
+      method: "POST",
       body: JSON.stringify(project),
     });
   }
 
-  async updateProject(projectId: string, project: ProjectData): Promise<ProjectData> {
+  async updateProject(
+    projectId: string,
+    project: ProjectData
+  ): Promise<ProjectData> {
     return this.request(`/api/projects/${projectId}`, {
-      method: 'PUT',
+      method: "PUT",
       body: JSON.stringify(project),
     });
   }
 
   async deleteProject(projectId: string): Promise<{ message: string }> {
     return this.request(`/api/projects/${projectId}`, {
-      method: 'DELETE',
+      method: "DELETE",
     });
   }
 
   // Code Execution
   async executeCode(request: ExecutionRequest): Promise<ExecutionResponse> {
-    console.log('API Client: Using regular execution endpoint /api/execute');
-    return this.request('/api/execute', {
-      method: 'POST',
+    console.log("API Client: Using regular execution endpoint /api/execute");
+    return this.request("/api/execute", {
+      method: "POST",
       body: JSON.stringify(request),
     });
   }
@@ -267,72 +283,83 @@ class ApiClient {
     request: ExecutionRequest,
     onChunk: (chunk: string) => void,
     onComplete: (finalOutput: string, executionTime?: number) => void,
-    onError: (error: string, partialOutput: string, executionTime?: number) => void
+    onError: (
+      error: string,
+      partialOutput: string,
+      executionTime?: number
+    ) => void
   ): Promise<void> {
-    console.log('API Client: Using streaming execution endpoint /api/execute/stream');
+    console.log(
+      "API Client: Using streaming execution endpoint /api/execute/stream"
+    );
     try {
       const response = await fetch(`${this.baseUrl}/api/execute/stream`, {
-        method: 'POST',
+        method: "POST",
         headers: {
-          'Content-Type': 'application/json',
+          "Content-Type": "application/json",
         },
         body: JSON.stringify(request),
       });
 
       if (!response.ok) {
-        throw new Error(`Streaming request failed: ${response.status} ${response.statusText}`);
+        throw new Error(
+          `Streaming request failed: ${response.status} ${response.statusText}`
+        );
       }
 
       const reader = response.body?.getReader();
       if (!reader) {
-        throw new Error('Response body is not readable');
+        throw new Error("Response body is not readable");
       }
 
       const decoder = new TextDecoder();
-      let buffer = '';
-      let accumulatedOutput = '';
+      let buffer = "";
+      let accumulatedOutput = "";
       let errorMessage: string | null = null;
 
       while (true) {
         const { done, value } = await reader.read();
-        
+
         if (done) break;
 
         // Decode the chunk and add to buffer
         buffer += decoder.decode(value, { stream: true });
 
         // Process complete SSE events (separated by \n\n)
-        const events = buffer.split('\n\n');
-        buffer = events.pop() || ''; // Keep incomplete event in buffer
+        const events = buffer.split("\n\n");
+        buffer = events.pop() || ""; // Keep incomplete event in buffer
 
         for (const event of events) {
           if (!event.trim()) continue; // Skip empty events
 
           // Collect all data fields in this event
-          let eventData = '';
-          const lines = event.split('\n');
+          let eventData = "";
+          const lines = event.split("\n");
 
           // Simply concatenate all data field values, treating empty fields as newlines
           for (const line of lines) {
-            if (line.startsWith('data: ')) {
+            if (line.startsWith("data: ")) {
               const chunk = line.substring(6); // Remove 'data: ' prefix
-              eventData += (chunk === '' ? '\n' : chunk);
-            } else if (line === 'data:') {
+              eventData += chunk === "" ? "\n" : chunk;
+            } else if (line === "data:") {
               // Handle "data:" with no space - represents empty data field (newline)
-              eventData += '\n';
+              eventData += "\n";
             }
           }
 
           // Process the accumulated event data
-          if (eventData !== '' || lines.some(line => line === 'data:' || line.startsWith('data: '))) {
-            if (eventData === '[STREAM_COMPLETE]') {
+          if (
+            eventData !== "" ||
+            lines.some((line) => line === "data:" || line.startsWith("data: "))
+          ) {
+            if (eventData === "[STREAM_COMPLETE]") {
               if (errorMessage) {
                 onError(errorMessage, accumulatedOutput);
               } else {
                 onComplete(accumulatedOutput);
               }
               return;
-            } else if (eventData.startsWith('[STREAM_COMPLETE:')) {
+            } else if (eventData.startsWith("[STREAM_COMPLETE:")) {
               // Parse execution time from format: [STREAM_COMPLETE:10.234]
               const match = eventData.match(/^\[STREAM_COMPLETE:([\d.]+)\]$/);
               const executionTime = match ? parseFloat(match[1]) : undefined;
@@ -342,7 +369,7 @@ class ApiClient {
                 onComplete(accumulatedOutput, executionTime);
               }
               return;
-            } else if (eventData.startsWith('Error: ')) {
+            } else if (eventData.startsWith("Error: ")) {
               // Store error message but don't return immediately - wait for completion signal with timing
               errorMessage = eventData.substring(7); // Remove 'Error: ' prefix
             } else {
@@ -356,7 +383,10 @@ class ApiClient {
 
       onComplete(accumulatedOutput);
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Unknown streaming error', '');
+      onError(
+        error instanceof Error ? error.message : "Unknown streaming error",
+        ""
+      );
     }
   }
 
@@ -367,32 +397,32 @@ class ApiClient {
     }
 
     // Use relative WebSocket URL to leverage Vite proxy
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = this.baseUrl ?
-      this.baseUrl.replace('http://', 'ws://').replace('https://', 'wss://') :
-      `${protocol}//${window.location.host}`;
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const wsUrl = this.baseUrl
+      ? this.baseUrl.replace("http://", "ws://").replace("https://", "wss://")
+      : `${protocol}//${window.location.host}`;
 
     this.wsConnection = new WebSocket(`${wsUrl}/ws`);
 
     this.wsConnection.onopen = () => {
-      console.log('WebSocket connected');
+      console.log("WebSocket connected");
     };
 
     this.wsConnection.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
-        this.wsListeners.forEach(listener => listener(data));
+        this.wsListeners.forEach((listener) => listener(data));
       } catch (error) {
-        console.error('Failed to parse WebSocket message:', error);
+        console.error("Failed to parse WebSocket message:", error);
       }
     };
 
     this.wsConnection.onclose = () => {
-      console.log('WebSocket disconnected');
+      console.log("WebSocket disconnected");
     };
 
     this.wsConnection.onerror = (error) => {
-      console.error('WebSocket error:', error);
+      console.error("WebSocket error:", error);
     };
   }
 
@@ -413,38 +443,60 @@ class ApiClient {
 
   // Storage API Methods
   async saveArtifact(request: ArtifactRequest): Promise<ArtifactResponse> {
-    return this.request('/api/storage/artifacts', {
-      method: 'POST',
+    return this.request("/api/storage/artifacts", {
+      method: "POST",
       body: JSON.stringify(request),
     });
   }
 
-  async getArtifact(projectId: string, version: string, executionId: string, fileType: string): Promise<ArtifactContent> {
+  async getArtifact(
+    projectId: string,
+    version: string,
+    executionId: string,
+    fileType: string
+  ): Promise<ArtifactContent> {
     validatePathComponents(projectId, version, executionId, fileType);
-    return this.request(`/api/storage/artifacts/${projectId}/${version}/${executionId}/${fileType}`);
+    return this.request(
+      `/api/storage/artifacts/${projectId}/${version}/${executionId}/${fileType}`
+    );
   }
 
-  async downloadArtifact(projectId: string, version: string, executionId: string, fileType: string): Promise<Blob> {
+  async downloadArtifact(
+    projectId: string,
+    version: string,
+    executionId: string,
+    fileType: string
+  ): Promise<Blob> {
     validatePathComponents(projectId, version, executionId, fileType);
     const url = `${this.baseUrl}/api/storage/artifacts/${projectId}/${version}/${executionId}/${fileType}/download`;
     const response = await fetch(url);
-    
+
     if (!response.ok) {
-      throw new Error(`Download failed: ${response.status} ${response.statusText}`);
+      throw new Error(
+        `Download failed: ${response.status} ${response.statusText}`
+      );
     }
-    
+
     return response.blob();
   }
 
-  async deleteArtifact(projectId: string, version: string, executionId: string, fileType: string): Promise<{ message: string }> {
+  async deleteArtifact(
+    projectId: string,
+    version: string,
+    executionId: string,
+    fileType: string
+  ): Promise<{ message: string }> {
     validatePathComponents(projectId, version, executionId, fileType);
-    return this.request(`/api/storage/artifacts/${projectId}/${version}/${executionId}/${fileType}`, {
-      method: 'DELETE',
-    });
+    return this.request(
+      `/api/storage/artifacts/${projectId}/${version}/${executionId}/${fileType}`,
+      {
+        method: "DELETE",
+      }
+    );
   }
 
   async getStorageProjects(): Promise<ProjectInfo[]> {
-    return this.request('/api/storage/projects');
+    return this.request("/api/storage/projects");
   }
 
   async getProjectVersions(projectId: string): Promise<VersionInfo[]> {
@@ -452,39 +504,52 @@ class ApiClient {
     return this.request(`/api/storage/projects/${projectId}/versions`);
   }
 
-  async getExecutionInfo(projectId: string, version: string, executionId: string): Promise<ExecutionInfo> {
+  async getExecutionInfo(
+    projectId: string,
+    version: string,
+    executionId: string
+  ): Promise<ExecutionInfo> {
     validateProjectAndVersion(projectId, version);
     if (!executionId || !/^[a-zA-Z0-9\-_]{1,100}$/.test(executionId)) {
       throw new ValidationError(`Invalid execution ID format: ${executionId}`);
     }
-    return this.request(`/api/storage/projects/${projectId}/versions/${version}/executions/${executionId}`);
+    return this.request(
+      `/api/storage/projects/${projectId}/versions/${version}/executions/${executionId}`
+    );
   }
 
   async getStorageStats(): Promise<StorageStats> {
-    return this.request('/api/storage/stats');
+    return this.request("/api/storage/stats");
   }
 
   // Enhanced execution history methods - for getting ExecutionInfo (storage metadata)
-  async getExecutionHistory(projectId?: string, version?: string): Promise<ExecutionInfo[]> {
+  async getExecutionHistory(
+    projectId?: string,
+    version?: string
+  ): Promise<ExecutionInfo[]> {
     try {
       // Get storage projects first
       const projects = await this.getStorageProjects();
       const allExecutions: ExecutionInfo[] = [];
-      
+
       for (const project of projects) {
         // If projectId specified, filter to that project
         if (projectId && project.project_id !== projectId) continue;
-        
+
         // Get project versions
         const versions = await this.getProjectVersions(project.project_id);
         for (const versionInfo of versions) {
           // If version specified, filter to that version
           if (version && versionInfo.version !== version) continue;
-          
+
           // Get executions for this version
           for (const executionId of versionInfo.executions) {
             try {
-              const executionInfo = await this.getExecutionInfo(project.project_id, versionInfo.version, executionId);
+              const executionInfo = await this.getExecutionInfo(
+                project.project_id,
+                versionInfo.version,
+                executionId
+              );
               allExecutions.push(executionInfo);
             } catch (error) {
               console.warn(`Failed to get execution ${executionId}:`, error);
@@ -492,45 +557,55 @@ class ApiClient {
           }
         }
       }
-      
+
       // Sort by created_at desc
-      allExecutions.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-      
+      allExecutions.sort(
+        (a, b) =>
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      );
+
       return allExecutions.slice(0, 50); // Limit to 50
     } catch (error) {
-      console.error('Failed to get execution history:', error);
+      console.error("Failed to get execution history:", error);
       return [];
     }
   }
 
-  // New method for getting ExecutionHistoryItem (with actual results)  
-  async getExecutionHistoryItems(projectId?: string, version?: string): Promise<ExecutionHistoryItem[]> {
+  // New method for getting ExecutionHistoryItem (with actual results)
+  async getExecutionHistoryItems(
+    projectId?: string,
+    version?: string
+  ): Promise<ExecutionHistoryItem[]> {
     try {
       // Use the backend execution history endpoint which returns ExecutionHistoryItem[]
       const params = new URLSearchParams();
-      if (projectId) params.append('project_id', projectId);
-      if (version) params.append('version', version);
-      params.append('limit', '5');
-      
-      const url = `/api/execution-history${params.toString() ? '?' + params.toString() : ''}`;
+      if (projectId) params.append("project_id", projectId);
+      if (version) params.append("version", version);
+      params.append("limit", "5");
+
+      const url = `/api/execution-history${
+        params.toString() ? "?" + params.toString() : ""
+      }`;
       const response = await this.request<ExecutionHistoryResponse>(url);
 
       // The backend returns { executions: ExecutionHistoryItem[] }
       if (response && Array.isArray(response.executions)) {
         return response.executions;
       }
-      
+
       return [];
     } catch (error) {
-      console.error('Failed to get execution history items:', error);
+      console.error("Failed to get execution history items:", error);
       return [];
     }
   }
 
   // Execution History Methods
-  async saveExecutionHistory(item: ExecutionHistoryItem): Promise<{ message: string; execution_id: string }> {
-    return this.request('/api/execution-history', {
-      method: 'POST',
+  async saveExecutionHistory(
+    item: ExecutionHistoryItem
+  ): Promise<{ message: string; execution_id: string }> {
+    return this.request("/api/execution-history", {
+      method: "POST",
       body: JSON.stringify(item),
     });
   }
@@ -541,28 +616,34 @@ class ApiClient {
     limit?: number
   ): Promise<{ executions: ExecutionHistoryItem[] }> {
     const params = new URLSearchParams();
-    if (projectId) params.append('project_id', projectId);
-    if (version) params.append('version', version);
-    if (limit) params.append('limit', limit.toString());
-    
-    const query = params.toString() ? `?${params.toString()}` : '';
+    if (projectId) params.append("project_id", projectId);
+    if (version) params.append("version", version);
+    if (limit) params.append("limit", limit.toString());
+
+    const query = params.toString() ? `?${params.toString()}` : "";
     return this.request(`/api/execution-history${query}`);
   }
 
-  async getExecutionHistoryItem(executionId: string): Promise<ExecutionHistoryItem> {
+  async getExecutionHistoryItem(
+    executionId: string
+  ): Promise<ExecutionHistoryItem> {
     return this.request(`/api/execution-history/${executionId}`);
   }
 
-  async deleteExecutionHistoryItem(executionId: string): Promise<{ message: string }> {
+  async deleteExecutionHistoryItem(
+    executionId: string
+  ): Promise<{ message: string }> {
     return this.request(`/api/execution-history/${executionId}`, {
-      method: 'DELETE',
+      method: "DELETE",
     });
   }
 
   // Deployment History Methods
-  async saveDeploymentHistory(item: DeploymentHistoryItem): Promise<{ message: string; deployment_id: string }> {
-    return this.request('/api/deployment-history', {
-      method: 'POST',
+  async saveDeploymentHistory(
+    item: DeploymentHistoryItem
+  ): Promise<{ message: string; deployment_id: string }> {
+    return this.request("/api/deployment-history", {
+      method: "POST",
       body: JSON.stringify(item),
     });
   }
@@ -573,33 +654,53 @@ class ApiClient {
     limit?: number
   ): Promise<{ deployments: DeploymentHistoryItem[] }> {
     const params = new URLSearchParams();
-    if (projectId) params.append('project_id', projectId);
-    if (version) params.append('version', version);
-    if (limit) params.append('limit', limit.toString());
+    if (projectId) params.append("project_id", projectId);
+    if (version) params.append("version", version);
+    if (limit) params.append("limit", limit.toString());
 
-    const query = params.toString() ? `?${params.toString()}` : '';
+    const query = params.toString() ? `?${params.toString()}` : "";
     return this.request(`/api/deployment-history${query}`);
   }
 
-  async getDeploymentHistoryItem(deploymentId: string): Promise<DeploymentHistoryItem> {
+  async getDeploymentHistoryItem(
+    deploymentId: string
+  ): Promise<DeploymentHistoryItem> {
     return this.request(`/api/deployment-history/${deploymentId}`);
   }
 
-  async deleteDeploymentHistoryItem(deploymentId: string): Promise<{ message: string }> {
+  async deleteDeploymentHistoryItem(
+    deploymentId: string
+  ): Promise<{ message: string }> {
     return this.request(`/api/deployment-history/${deploymentId}`, {
-      method: 'DELETE',
+      method: "DELETE",
     });
   }
 
-  async deleteLambdaDeployment(functionName: string, region: string = 'us-east-1', stackName?: string): Promise<{ success: boolean; message: string; function_name: string; region: string; stack_name: string; logs: string[] }> {
+  async deleteLambdaDeployment(
+    functionName: string,
+    region: string = "us-east-1",
+    stackName?: string
+  ): Promise<{
+    success: boolean;
+    message: string;
+    function_name: string;
+    region: string;
+    stack_name: string;
+    logs: string[];
+  }> {
     const params = new URLSearchParams({ region });
     if (stackName) {
-      params.append('stack_name', stackName);
+      params.append("stack_name", stackName);
     }
 
-    return this.request(`/api/deploy/lambda/${encodeURIComponent(functionName)}?${params.toString()}`, {
-      method: 'DELETE',
-    });
+    return this.request(
+      `/api/deploy/lambda/${encodeURIComponent(
+        functionName
+      )}?${params.toString()}`,
+      {
+        method: "DELETE",
+      }
+    );
   }
 
   // Utility method to check if backend is available
@@ -608,36 +709,42 @@ class ApiClient {
       await this.healthCheck();
       return true;
     } catch (error) {
-      console.warn('Backend not available:', error);
+      console.warn("Backend not available:", error);
       return false;
     }
   }
 
   // Conversation Management Methods
-  async createConversationSession(request: CreateConversationRequest): Promise<ConversationSession> {
-    return this.request('/api/conversations', {
-      method: 'POST',
+  async createConversationSession(
+    request: CreateConversationRequest
+  ): Promise<ConversationSession> {
+    return this.request("/api/conversations", {
+      method: "POST",
       body: JSON.stringify(request),
     });
   }
 
   async getConversationSessions(): Promise<ConversationListResponse> {
-    return this.request('/api/conversations');
+    return this.request("/api/conversations");
   }
 
-  async getConversationHistory(sessionId: string): Promise<ConversationHistoryResponse> {
+  async getConversationHistory(
+    sessionId: string
+  ): Promise<ConversationHistoryResponse> {
     return this.request(`/api/conversations/${sessionId}`);
   }
 
-  async deleteConversationSession(sessionId: string): Promise<{ message: string }> {
+  async deleteConversationSession(
+    sessionId: string
+  ): Promise<{ message: string }> {
     return this.request(`/api/conversations/${sessionId}`, {
-      method: 'DELETE',
+      method: "DELETE",
     });
   }
 
   async sendChatMessage(request: ChatRequest): Promise<ChatResponse> {
     return this.request(`/api/conversations/${request.session_id}/messages`, {
-      method: 'POST',
+      method: "POST",
       body: JSON.stringify({ message: request.message }),
     });
   }
@@ -649,28 +756,33 @@ class ApiClient {
     onError: (error: string, partialOutput: string) => void
   ): Promise<void> {
     try {
-      const response = await fetch(`${this.baseUrl}/api/conversations/${request.session_id}/messages/stream`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ message: request.message }),
-      });
+      const response = await fetch(
+        `${this.baseUrl}/api/conversations/${request.session_id}/messages/stream`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ message: request.message }),
+        }
+      );
 
       if (!response.ok) {
-        throw new Error(`Streaming chat request failed: ${response.status} ${response.statusText}`);
+        throw new Error(
+          `Streaming chat request failed: ${response.status} ${response.statusText}`
+        );
       }
 
       const reader = response.body?.getReader();
       if (!reader) {
-        throw new Error('Response body is not readable');
+        throw new Error("Response body is not readable");
       }
 
       const decoder = new TextDecoder();
-      let buffer = '';
-      let accumulatedOutput = '';
+      let buffer = "";
+      let accumulatedOutput = "";
       let errorMessage: string | null = null;
-      let messageId = '';
+      let messageId = "";
 
       while (true) {
         const { done, value } = await reader.read();
@@ -679,36 +791,39 @@ class ApiClient {
 
         buffer += decoder.decode(value, { stream: true });
 
-        const events = buffer.split('\n\n');
-        buffer = events.pop() || '';
+        const events = buffer.split("\n\n");
+        buffer = events.pop() || "";
 
         for (const event of events) {
           if (!event.trim()) continue;
 
-          let eventData = '';
-          const lines = event.split('\n');
+          let eventData = "";
+          const lines = event.split("\n");
 
           for (const line of lines) {
-            if (line.startsWith('data: ')) {
+            if (line.startsWith("data: ")) {
               const chunk = line.substring(6);
-              eventData += (chunk === '' ? '\n' : chunk);
-            } else if (line === 'data:') {
-              eventData += '\n';
+              eventData += chunk === "" ? "\n" : chunk;
+            } else if (line === "data:") {
+              eventData += "\n";
             }
           }
 
-          if (eventData !== '' || lines.some(line => line === 'data:' || line.startsWith('data: '))) {
-            if (eventData.startsWith('[CHAT_COMPLETE:')) {
+          if (
+            eventData !== "" ||
+            lines.some((line) => line === "data:" || line.startsWith("data: "))
+          ) {
+            if (eventData.startsWith("[CHAT_COMPLETE:")) {
               // Parse message ID from format: [CHAT_COMPLETE:message_id_here]
               const match = eventData.match(/^\[CHAT_COMPLETE:([^\]]+)\]$/);
-              messageId = match ? match[1] : '';
+              messageId = match ? match[1] : "";
               if (errorMessage) {
                 onError(errorMessage, accumulatedOutput);
               } else {
                 onComplete(accumulatedOutput, messageId);
               }
               return;
-            } else if (eventData.startsWith('Error: ')) {
+            } else if (eventData.startsWith("Error: ")) {
               errorMessage = eventData.substring(7);
             } else {
               accumulatedOutput += eventData;
@@ -720,13 +835,59 @@ class ApiClient {
 
       onComplete(accumulatedOutput, messageId);
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Unknown streaming error', '');
+      onError(
+        error instanceof Error ? error.message : "Unknown streaming error",
+        ""
+      );
     }
   }
 
   async getConversationMessages(sessionId: string): Promise<ChatMessage[]> {
-    const response = await this.request<{ messages: ChatMessage[] }>(`/api/conversations/${sessionId}/messages`);
+    const response = await this.request<{ messages: ChatMessage[] }>(
+      `/api/conversations/${sessionId}/messages`
+    );
     return response.messages;
+  }
+
+  // CloudWatch Logs Methods
+  async getAgentCoreLogs(
+    agentRuntimeArn: string,
+    sessionId?: string,
+    minutesBack: number = 5,
+    maxEvents: number = 100
+  ): Promise<{
+    success: boolean;
+    agent_runtime_arn: string;
+    session_id?: string;
+    logs: Array<{
+      "cloud.resource_id"?: string;
+      "aws.log.group.names"?: string;
+      "cloud.platform"?: string;
+      timeUnixNano?: number;
+      body?: Record<string, any>;
+      "session.id"?: string;
+      input?: Record<string, any>;
+      output?: Record<string, any>;
+      tool_calls?: Array<unknown>;
+      "tool.result"?: Record<string, unknown>;
+    }>;
+    total_events: number;
+    minutes_back: number;
+  }> {
+    const params = new URLSearchParams({
+      minutes_back: minutesBack.toString(),
+      max_events: maxEvents.toString(),
+    });
+
+    if (sessionId) {
+      params.append("session_id", sessionId);
+    }
+
+    return this.request(
+      `/api/deploy/agentcore/logs/${encodeURIComponent(
+        agentRuntimeArn
+      )}?${params}`
+    );
   }
 }
 
@@ -736,11 +897,11 @@ export default ApiClient;
 
 // Utility functions for working with storage data
 export const formatFileSize = (bytes: number): string => {
-  if (bytes === 0) return '0 Bytes';
+  if (bytes === 0) return "0 Bytes";
   const k = 1024;
-  const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+  const sizes = ["Bytes", "KB", "MB", "GB"];
   const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
 };
 
 export const formatDateTime = (dateString: string): string => {
@@ -755,8 +916,8 @@ export const formatTimeAgo = (dateString: string): string => {
   const diffMins = Math.floor(diffMs / 60000);
   const diffHours = Math.floor(diffMs / 3600000);
   const diffDays = Math.floor(diffMs / 86400000);
-  
-  if (diffMins < 1) return 'Just now';
+
+  if (diffMins < 1) return "Just now";
   if (diffMins < 60) return `${diffMins}m ago`;
   if (diffHours < 24) return `${diffHours}h ago`;
   if (diffDays < 7) return `${diffDays}d ago`;
@@ -765,10 +926,15 @@ export const formatTimeAgo = (dateString: string): string => {
 
 export const getFileTypeIcon = (fileType: string): string => {
   switch (fileType) {
-    case 'generate.py': return '🐍';
-    case 'flow.json': return '🔄';
-    case 'result.json': return '📊';
-    case 'metadata.json': return '📋';
-    default: return '📄';
+    case "generate.py":
+      return "🐍";
+    case "flow.json":
+      return "🔄";
+    case "result.json":
+      return "📊";
+    case "metadata.json":
+      return "📋";
+    default:
+      return "📄";
   }
 };

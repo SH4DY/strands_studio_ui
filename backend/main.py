@@ -559,12 +559,32 @@ async def execute_code_stream(request: ExecutionRequest):
                             original_print = print
                             
                             def streaming_print(*args, **kwargs):
-                                # Capture the output for streaming
+                                # Capture the output for streaming with debug information
                                 if args:
-                                    output = args[0]
-                                    # Check if this looks like streaming data (not debug messages)
+                                    output = str(args[0])
+                                    
+                                    # Emit debug information for certain patterns
+                                    debug_output = None
+                                    if any(keyword in output.lower() for keyword in ['thinking', 'reasoning', 'analyzing', 'considering']):
+                                        debug_output = f"[AGENT_REASONING] {output}"
+                                    elif any(keyword in output.lower() for keyword in ['using tool', 'calling', 'executing', 'tool:', 'function:']):
+                                        debug_output = f"[TOOL_USE] {output}"
+                                    elif any(keyword in output.lower() for keyword in ['model', 'llm', 'response', 'generating']):
+                                        debug_output = f"[MODEL_CALL] {output}"
+                                    elif any(keyword in output.lower() for keyword in ['step', 'processing', 'executing']):
+                                        debug_output = f"[EXECUTION_STEP] {output}"
+                                    elif any(keyword in output.lower() for keyword in ['error', 'failed', 'exception']):
+                                        debug_output = f"[ERROR] {output}"
+                                    
+                                    # Put debug output first if available
+                                    if debug_output:
+                                        try:
+                                            output_queue.put_nowait(debug_output)
+                                        except asyncio.QueueFull:
+                                            pass
+                                    
+                                    # Put the regular output in the queue (non-blocking)
                                     if output:
-                                        # Put the output in the queue (non-blocking)
                                         try:
                                             output_queue.put_nowait(output)
                                         except asyncio.QueueFull:
@@ -1557,11 +1577,35 @@ async def execute_strands_code(code: str, input_data: Optional[str] = None, open
         
         locals_dict = {}
         
-        # Capture output
+        # Capture output with debug information
         import io
         import sys
         output_buffer = io.StringIO()
+        debug_buffer = io.StringIO()
         old_stdout = sys.stdout
+        
+        # Custom print function that captures debug information
+        original_print = print
+        def debug_aware_print(*args, **kwargs):
+            content = ' '.join(str(arg) for arg in args)
+            
+            # Write debug information to debug buffer
+            if any(keyword in content.lower() for keyword in ['thinking', 'reasoning', 'analyzing', 'considering']):
+                debug_buffer.write(f"[AGENT_REASONING] {content}\n")
+            elif any(keyword in content.lower() for keyword in ['using tool', 'calling', 'executing', 'tool:', 'function:']):
+                debug_buffer.write(f"[TOOL_USE] {content}\n")
+            elif any(keyword in content.lower() for keyword in ['model', 'llm', 'response', 'generating']):
+                debug_buffer.write(f"[MODEL_CALL] {content}\n")
+            elif any(keyword in content.lower() for keyword in ['step', 'processing', 'executing']):
+                debug_buffer.write(f"[EXECUTION_STEP] {content}\n")
+            elif any(keyword in content.lower() for keyword in ['error', 'failed', 'exception']):
+                debug_buffer.write(f"[ERROR] {content}\n")
+            
+            # Write regular output to output buffer
+            output_buffer.write(content + '\n')
+        
+        # Replace print in globals
+        globals_dict['print'] = debug_aware_print
         sys.stdout = output_buffer
         
         try:
@@ -1603,8 +1647,17 @@ async def execute_strands_code(code: str, input_data: Optional[str] = None, open
             sys.stdout = old_stdout
         
         output = output_buffer.getvalue()
-        logger.info(f"Code execution completed, output length: {len(output)}")
-        return output if output else "Code executed successfully (no output)"
+        debug_output = debug_buffer.getvalue()
+        
+        # Combine debug information with regular output
+        combined_output = ""
+        if debug_output:
+            combined_output += debug_output
+        if output:
+            combined_output += output
+        
+        logger.info(f"Code execution completed, output length: {len(combined_output)}")
+        return combined_output if combined_output else "Code executed successfully (no output)"
         
     except ImportError as e:
         if "strands" in str(e) or "strands_tools" in str(e):
