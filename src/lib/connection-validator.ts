@@ -47,6 +47,15 @@ const connectionRules: ConnectionRule[] = [
     description: 'MCP server tools can be attached to agents',
   },
   
+  // Gateway nodes can connect to agents
+  {
+    sourceType: 'gateway',
+    sourceHandle: 'gateway-output',
+    targetType: 'agent',
+    targetHandle: 'tools',
+    description: 'Gateway can provide tool access control to agents',
+  },
+  
   // Agents can connect to outputs
   {
     sourceType: 'agent',
@@ -92,6 +101,15 @@ const connectionRules: ConnectionRule[] = [
     targetType: 'orchestrator-agent',
     targetHandle: 'tools',
     description: 'MCP server tools can be attached to orchestrator agents',
+  },
+  
+  // Gateway nodes can connect to orchestrator agents
+  {
+    sourceType: 'gateway',
+    sourceHandle: 'gateway-output',
+    targetType: 'orchestrator-agent',
+    targetHandle: 'tools',
+    description: 'Gateway can provide tool access control to orchestrator agents',
   },
   
   // Orchestrator agents can connect to regular agents (key feature)

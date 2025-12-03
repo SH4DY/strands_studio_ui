@@ -1140,6 +1140,137 @@ export function PropertyPanel({
     </div>
   );
 
+  const renderGatewayProperties = (data: any) => {
+    // Common AgentCore Gateway tools
+    const availableTools = [
+      'calculator',
+      'file_read',
+      'file_write',
+      'shell',
+      'current_time',
+      'http_request',
+      'editor',
+      'retrieve',
+      'mem0_memory',
+      'code_interpreter',
+      'web_search',
+      'database_query',
+      'email_sender',
+      'slack_messenger',
+      'document_analyzer',
+      'image_generator',
+      'text_summarizer',
+      'data_transformer',
+    ];
+
+    const handleToolToggle = (toolName: string) => {
+      const currentTools = data.allowedTools || [];
+      const newTools = currentTools.includes(toolName)
+        ? currentTools.filter((t: string) => t !== toolName)
+        : [...currentTools, toolName];
+      
+      handleInputChange('allowedTools', newTools);
+    };
+
+    const handleSelectAll = () => {
+      handleInputChange('allowedTools', availableTools);
+    };
+
+    const handleDeselectAll = () => {
+      handleInputChange('allowedTools', []);
+    };
+
+    return (
+      <div className="space-y-4">
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            Gateway Name
+          </label>
+          <input
+            type="text"
+            value={data.label || ''}
+            onChange={(e) => handleInputChange('label', e.target.value)}
+            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-teal-500 focus:border-teal-500"
+            placeholder="Gateway Name"
+          />
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            Gateway ARN (Optional)
+          </label>
+          <input
+            type="text"
+            value={data.gatewayArn || ''}
+            onChange={(e) => handleInputChange('gatewayArn', e.target.value)}
+            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-teal-500 focus:border-teal-500"
+            placeholder="arn:aws:bedrock-agentcore:region:account:gateway/id"
+          />
+          <p className="text-xs text-gray-500 mt-1">
+            Leave empty to use default gateway or create a new one during deployment
+          </p>
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            Description
+          </label>
+          <textarea
+            value={data.description || ''}
+            onChange={(e) => handleInputChange('description', e.target.value)}
+            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-teal-500 focus:border-teal-500"
+            placeholder="Description of the gateway configuration..."
+            rows={3}
+          />
+        </div>
+
+        <div className="border-t pt-4">
+          <div className="flex items-center justify-between mb-2">
+            <h4 className="text-sm font-semibold text-teal-800">Allowed Tools</h4>
+            <div className="space-x-2">
+              <button
+                onClick={handleSelectAll}
+                className="text-xs text-teal-600 hover:text-teal-700 font-medium"
+              >
+                Select All
+              </button>
+              <button
+                onClick={handleDeselectAll}
+                className="text-xs text-gray-600 hover:text-gray-700 font-medium"
+              >
+                Deselect All
+              </button>
+            </div>
+          </div>
+          <p className="text-xs text-gray-600 mb-3">
+            Select which tools from the gateway should be accessible to agents ({(data.allowedTools || []).length} of {availableTools.length} selected)
+          </p>
+          
+          <div className="space-y-2 max-h-96 overflow-y-auto border border-gray-200 rounded-md p-3">
+            {availableTools.map((tool) => (
+              <label
+                key={tool}
+                className="flex items-center space-x-2 p-2 hover:bg-gray-50 rounded cursor-pointer"
+              >
+                <input
+                  type="checkbox"
+                  checked={(data.allowedTools || []).includes(tool)}
+                  onChange={() => handleToolToggle(tool)}
+                  className="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
+                />
+                <span className="text-sm text-gray-700 font-mono">{tool}</span>
+              </label>
+            ))}
+          </div>
+          
+          <p className="text-xs text-gray-500 mt-2">
+            Selected tools will be available through the gateway for fine-grained access control
+          </p>
+        </div>
+      </div>
+    );
+  };
+
   const renderProperties = () => {
     switch (selectedNode.type) {
       case 'agent':
@@ -1154,6 +1285,8 @@ export function PropertyPanel({
         return renderToolProperties(selectedNode.data);
       case 'mcp-tool':
         return renderMCPToolProperties(selectedNode.data);
+      case 'gateway':
+        return renderGatewayProperties(selectedNode.data);
       case 'input':
         return renderInputProperties();
       case 'custom-tool':

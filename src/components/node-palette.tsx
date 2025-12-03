@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bot, Wrench, ArrowRight, ArrowLeft, Code, Server, Crown, Users } from 'lucide-react';
+import { Bot, Wrench, ArrowRight, ArrowLeft, Code, Server, Crown, Users, Shield } from 'lucide-react';
 
 interface NodeTypeItem {
   type: string;
@@ -43,6 +43,13 @@ const nodeTypes: NodeTypeItem[] = [
     label: 'MCP Server',
     icon: Server,
     description: 'Model Context Protocol server for external tools',
+    category: 'Core',
+  },
+  {
+    type: 'gateway',
+    label: 'Gateway Node',
+    icon: Shield,
+    description: 'AgentCore Gateway for tool access control and filtering',
     category: 'Core',
   },
   {

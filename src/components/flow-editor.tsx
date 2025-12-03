@@ -28,6 +28,7 @@ import {
   InputNode,
   OutputNode,
   CustomToolNode,
+  GatewayNode,
 } from './nodes';
 import { MCPToolNode } from './nodes/mcp-tool-node';
 import { isValidConnection } from '../lib/connection-validator';
@@ -41,6 +42,7 @@ const nodeTypes = {
   swarm: SwarmNode,
   tool: ToolNode,
   'mcp-tool': MCPToolNode,
+  gateway: GatewayNode,
   input: InputNode,
   output: OutputNode,
   'custom-tool': CustomToolNode,
@@ -223,6 +225,16 @@ export function FlowEditor({
           description: 'MCP server for external tools',
           env: {},
           envText: '',
+        });
+      }
+
+      // Set default values for Gateway nodes
+      if (type === 'gateway') {
+        Object.assign(defaultData, {
+          label: 'Gateway',
+          gatewayArn: '',
+          allowedTools: [],
+          description: 'AgentCore Gateway for tool access control',
         });
       }
 
